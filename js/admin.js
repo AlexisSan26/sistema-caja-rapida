@@ -203,7 +203,7 @@ function renderTiendas() {
           ? `<button class="btn-tbl btn-desact" onclick="toggleTienda(${t.id_tienda}, false)">Desactivar</button>`
           : `<button class="btn-tbl btn-activar" onclick="toggleTienda(${t.id_tienda}, true)">Activar</button>`
         }
-        <button class="btn-tbl btn-reset" onclick="abrirEditarTienda(${t.id_tienda}, '${esc(t.nombre_comercial)}')">✏️ Editar</button>
+        <button class="btn-tbl btn-reset" data-id="${t.id_tienda}" data-nombre="${esc(t.nombre_comercial)}" onclick="abrirEditarTiendaBtn(this)">✏️ Editar</button>
         <button class="btn-tbl btn-activar" onclick="verInventarioTienda(${t.id_tienda})">📦 Inventario</button>
       </td>
     </tr>
@@ -255,9 +255,9 @@ async function cargarUsuarios() {
         <td><span class="pill ${u.rol === 'superadmin' ? 'pill-adm' : 'pill-caj'}">${u.rol}</span></td>
         <td style="color:var(--muted)">${esc(u.nombre_comercial)}</td>
         <td style="display:flex;gap:.4rem;flex-wrap:wrap">
-          <button class="btn-tbl btn-reset" onclick="abrirReset(${u.id_usuario}, '${esc(u.username)}')">🔑 Reset pw</button>
+          <button class="btn-tbl btn-reset" data-id="${u.id_usuario}" data-username="${esc(u.username)}" data-tienda="${u.id_tienda}" data-rol="${esc(u.rol)}" onclick="abrirEditarUsuarioBtn(this)">🔑 Reset pw</button>
           <button class="btn-tbl btn-reset" onclick="abrirEditarUsuario(${u.id_usuario}, '${esc(u.username)}', ${u.id_tienda}, '${esc(u.rol)}')">✏️ Editar</button>
-          <button class="btn-tbl btn-del"   onclick="abrirEliminar(${u.id_usuario}, '${esc(u.username)}')">🗑️ Eliminar</button>
+          <button class="btn-tbl btn-del"   data-id="${u.id_usuario}" data-username="${esc(u.username)}" onclick="abrirEliminarBtn(this)">🗑️ Eliminar</button>
         </td>
       </tr>
     `).join('');
@@ -285,6 +285,14 @@ async function crearUsuario() {
     toast('Error: ' + e.message, 'error');
   }
 }
+
+// #70: los botones de las tablas no pasan datos dentro del JS del onclick; leen data-* y llaman a la función original.
+function abrirEditarTiendaBtn(btn) { abrirEditarTienda(parseInt(btn.dataset.id, 10), btn.dataset.nombre); }
+function abrirResetBtn(btn) { abrirReset(parseInt(btn.dataset.id, 10), btn.dataset.username); }
+function abrirEditarUsuarioBtn(btn) {
+  abrirEditarUsuario(parseInt(btn.dataset.id, 10), btn.dataset.username, parseInt(btn.dataset.tienda, 10), btn.dataset.rol);
+}
+function abrirEliminarBtn(btn) { abrirEliminar(parseInt(btn.dataset.id, 10), btn.dataset.username); }
 
 function abrirReset(id, uname) {
   modalResetId = id;
