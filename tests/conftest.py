@@ -6,7 +6,7 @@ CÓMO FUNCIONA:
    (la que usaste para la prueba de restore del #10) hacia un schema nuevo y
    vacío llamado `caja_rapida_test`.
 2. Siembra 2 "tiendas" de prueba directamente por SQL (igual que en producción,
-   donde el alta de tienda nueva también es manual — ver docs/docsalta-cliente-nuevo.md).
+   donde el alta de tienda nueva también es manual — ver docs/alta-cliente-nuevo.md).
 3. Para todo lo demás (productos, turnos, movimientos, clientes) usa la API real
    vía TestClient, para no tener que adivinar columnas — así los datos de prueba
    se crean exactamente como los crearía un cajero real.
