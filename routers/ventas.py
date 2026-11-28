@@ -21,6 +21,11 @@ def registrar(mov: Movimiento, user: TokenData = Depends(get_current_user),
         if mov.cantidad <= 0:
             mov.cantidad = 1.0
 
+        # #93: las ventas entran por /registrar_venta_lote y los abonos por /registrar_abono;
+        # aquí solo se registran retiros y el fondo de caja.
+        if mov.tipo_movimiento not in ('RETIRO', 'FONDO_CAJA'):
+            raise HTTPException(status_code=400, detail="Tipo de movimiento no válido para esta operación")
+
         conexion.start_transaction()
 
         # #66: si este mismo envío ya se procesó (reintento), devolver la respuesta original
@@ -54,24 +59,6 @@ def registrar(mov: Movimiento, user: TokenData = Depends(get_current_user),
             INSERT INTO movimientos (id_turno, tipo_movimiento, producto, cantidad, precio_unitario, id_tienda)
             VALUES (%s, %s, %s, %s, %s, %s)
         """, (mov.id_turno, mov.tipo_movimiento, nombre_limpio, mov.cantidad, mov.precio_unitario, user.id_tienda))
-
-        if mov.tipo_movimiento == 'VENTA' and nombre_limpio not in ("", "Venta sin nombre"):
-            cursor.execute(
-                "INSERT IGNORE INTO productos (nombre_producto, precio_sugerido, activo, id_tienda) VALUES (%s, %s, 1, %s)",
-                (nombre_limpio, mov.precio_unitario, user.id_tienda)
-            )
-            # ← CORRECCIÓN: bloquear la fila ANTES de modificarla
-            cursor.execute("""
-                SELECT id_producto FROM productos
-                WHERE nombre_producto = %s AND activo = 1 AND id_tienda = %s
-                FOR UPDATE
-            """, (nombre_limpio, user.id_tienda))
-            if cursor.fetchone():  # solo descontar si el producto existe en catálogo
-                cursor.execute("""
-                    UPDATE productos
-                    SET stock_actual = stock_actual - %s
-                    WHERE nombre_producto = %s AND activo = 1 AND id_tienda = %s
-                """, (float(mov.cantidad), nombre_limpio, user.id_tienda))
 
         respuesta = {"mensaje": "Registro guardado correctamente"}
         _idem_guardar(cursor, user.id_tienda, idempotency_key, respuesta, huella)

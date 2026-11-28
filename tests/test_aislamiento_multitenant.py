@@ -73,8 +73,8 @@ def test_turnos_y_movimientos_no_se_mezclan(client, dos_tiendas):
     a, b = dos_tiendas["a"], dos_tiendas["b"]
 
     client.post("/registrar_movimiento", headers=b["headers"], json={
-        "id_turno": b["id_turno"], "tipo_movimiento": "VENTA",
-        "producto": "Venta secreta de B", "cantidad": 1, "precio_unitario": 500,
+        "id_turno": b["id_turno"], "tipo_movimiento": "RETIRO",
+        "producto": "Retiro secreto de B", "cantidad": 1, "precio_unitario": 500,
     })
 
     # A intenta leer el turno de B directamente por ID
@@ -94,7 +94,7 @@ def test_no_se_puede_borrar_movimiento_de_otra_tienda(client, dos_tiendas):
     a, b = dos_tiendas["a"], dos_tiendas["b"]
 
     client.post("/registrar_movimiento", headers=b["headers"], json={
-        "id_turno": b["id_turno"], "tipo_movimiento": "VENTA",
+        "id_turno": b["id_turno"], "tipo_movimiento": "RETIRO",
         "producto": "No debe cancelarse", "cantidad": 1, "precio_unitario": 30,
     })
     movs_b = client.get(f"/movimientos_turno/{b['id_turno']}", headers=b["headers"]).json()
