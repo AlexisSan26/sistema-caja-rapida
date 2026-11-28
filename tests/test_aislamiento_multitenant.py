@@ -20,8 +20,8 @@ def test_productos_no_se_mezclan_entre_tiendas(client, dos_tiendas):
     client.post("/registrar_producto", headers=b["headers"],
                 json={"nombre_producto": "Producto exclusivo B", "precio_sugerido": 20})
 
-    productos_a = client.get("/productos", headers=a["headers"]).json()
-    productos_b = client.get("/productos", headers=b["headers"]).json()
+    productos_a = client.get("/inventario", headers=a["headers"]).json()
+    productos_b = client.get("/inventario", headers=b["headers"]).json()
 
     nombres_a = {p["nombre_producto"] for p in productos_a}
     nombres_b = {p["nombre_producto"] for p in productos_b}
@@ -50,7 +50,7 @@ def test_no_se_puede_editar_producto_de_otra_tienda(client, dos_tiendas):
     })
 
     # El producto de B debe seguir intacto
-    productos_b = client.get("/productos", headers=b["headers"]).json()
+    productos_b = client.get("/inventario", headers=b["headers"]).json()
     prod = next(p for p in productos_b if p["id_producto"] == id_producto_b)
     assert prod["nombre_producto"] == "Original de B", "¡Tienda A pudo modificar un producto de Tienda B!"
 
@@ -64,7 +64,7 @@ def test_no_se_puede_borrar_producto_de_otra_tienda(client, dos_tiendas):
 
     client.delete(f"/eliminar_producto/{id_producto_b}", headers=a["headers"])
 
-    productos_b = client.get("/productos", headers=b["headers"]).json()
+    productos_b = client.get("/inventario", headers=b["headers"]).json()
     ids_b = {p["id_producto"] for p in productos_b}
     assert id_producto_b in ids_b, "¡Tienda A pudo archivar/borrar un producto de Tienda B!"
 
