@@ -106,15 +106,6 @@ class NombreCliente(BaseModel):
     nombre: str
 
 
-class ItemFiado(BaseModel):
-    id_cuenta: int
-    id_turno: int
-    producto: str
-    cantidad: float = 1.0
-    precio: float
-    monto_real: float | None = None
-
-
 class ItemFiadoLote(BaseModel):
     producto: str
     cantidad: float = Field(default=1.0, ge=0)

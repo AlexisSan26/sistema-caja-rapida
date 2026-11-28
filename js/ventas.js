@@ -301,23 +301,6 @@ async function registrar() {
     finally { enviandoVenta = false; toggleBotones('button[onclick="registrar()"]', false); }
 }
 
-async function borrarMovimiento(idMovimiento) {
-    if (!confirm("⚠️ ¿Estás seguro de cancelar este registro?\nEsta acción no se puede deshacer.")) return;
-    const fila = document.querySelector(`tr[data-id="${idMovimiento}"]`);
-    if (fila) fila.remove();
-    idsEnTabla.delete(idMovimiento);
-    try {
-        const res = await fetch(`${API_URL}/borrar_movimiento/${idMovimiento}`, { method: "DELETE" });
-        if (!res.ok) {
-            mostrarError("Error al cancelar el movimiento.");
-            actualizarLista();
-        }
-    } catch (e) {
-        mostrarError("Error de conexión al cancelar.");
-        actualizarLista();
-    }
-}
-
 function mostrarTicket(datos) {
     const cierre = new Date().toLocaleString('es-MX', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
     document.getElementById("resultado-corte").innerHTML = construirTicketHTML(datos, null, cierre);

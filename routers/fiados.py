@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Header
 from database import conectar_bd
 from auth import get_current_user
-from models import TokenData, ClienteNuevo, ItemFiado, AbonoFiado, FiadoLote, LimiteCredito, NombreCliente
+from models import TokenData, ClienteNuevo, AbonoFiado, FiadoLote, LimiteCredito, NombreCliente
 from helpers import _idem_reservar, _idem_guardar, _idem_huella
 
 logger = logging.getLogger(__name__)
@@ -219,83 +219,6 @@ def obtener_cuenta(id_cliente: int, user: TokenData = Depends(get_current_user))
         }
     finally:
         if cursor:
-            cursor.close()
-        conexion.close()
-
-
-@router.post("/agregar_fiado")
-def agregar_fiado(item: ItemFiado, user: TokenData = Depends(get_current_user)):
-    conexion = conectar_bd()
-    cursor = None
-    try:
-        cursor = conexion.cursor()
-
-        # ── Transacción explícita + lock de fila ──────────────────────────────
-        # FOR UPDATE en cuentas_fiado evita que dos requests simultáneos
-        # descuenten stock y agreguen detalle sobre la misma cuenta al mismo tiempo.
-        conexion.start_transaction()
-
-        cursor.execute("""
-            SELECT cf.id_cuenta, c.limite_credito FROM cuentas_fiado cf
-            JOIN clientes c ON c.id_cliente = cf.id_cliente
-            WHERE cf.id_cuenta = %s AND c.id_tienda = %s AND cf.estado = 'ABIERTA'
-            FOR UPDATE
-        """, (item.id_cuenta, user.id_tienda))
-        fila_cuenta = cursor.fetchone()
-        if not fila_cuenta:
-            raise HTTPException(status_code=403, detail="Cuenta de fiado no válida para esta tienda")
-
-        limite_credito = fila_cuenta[1]
-        if limite_credito is not None:
-            monto_nuevo = item.monto_real if item.monto_real is not None else item.cantidad * item.precio
-            cursor.execute(
-                "SELECT COALESCE(SUM(COALESCE(monto_real, cantidad * precio)), 0) FROM detalle_fiado WHERE id_cuenta = %s AND id_tienda = %s",
-                (item.id_cuenta, user.id_tienda)
-            )
-            total_fiado = float(cursor.fetchone()[0])
-            cursor.execute(
-                "SELECT COALESCE(SUM(monto), 0) FROM abonos WHERE id_cuenta = %s AND id_tienda = %s",
-                (item.id_cuenta, user.id_tienda)
-            )
-            total_abonos = float(cursor.fetchone()[0])
-            saldo_actual = total_fiado - total_abonos
-            if saldo_actual + monto_nuevo > float(limite_credito):
-                raise HTTPException(
-                    status_code=403,
-                    detail=f"Límite de crédito excedido. Saldo actual: ${saldo_actual:.2f}, límite: ${float(limite_credito):.2f}."
-                )
-
-        cursor.execute("""
-            INSERT INTO detalle_fiado (id_cuenta, producto, cantidad, precio, monto_real, id_tienda)
-            VALUES (%s, %s, %s, %s, %s, %s)
-        """, (item.id_cuenta, item.producto.strip(), item.cantidad, item.precio, item.monto_real, user.id_tienda))
-
-        # Buscar id_producto para evitar ambigüedad con nombres duplicados
-        cursor.execute("""
-            SELECT id_producto FROM productos
-            WHERE nombre_producto = %s AND activo = 1 AND id_tienda = %s
-            LIMIT 1
-        """, (item.producto.strip(), user.id_tienda))
-        prod = cursor.fetchone()
-        if prod:
-            cursor.execute("""
-                UPDATE productos SET stock_actual = stock_actual - %s
-                WHERE id_producto = %s AND id_tienda = %s
-            """, (float(item.cantidad), prod[0], user.id_tienda))
-
-        conexion.commit()  # ← libera el FOR UPDATE lock
-        return {"mensaje": "Fiado registrado correctamente"}
-    except HTTPException:
-        if conexion:
-            conexion.rollback()
-        raise
-    except Exception as e:
-        if conexion:
-            conexion.rollback()
-        logger.exception("Error al registrar fiado")
-        raise HTTPException(status_code=500, detail="Error al registrar fiado")
-    finally:
-        if cursor is not None:
             cursor.close()
         conexion.close()
 

@@ -9,34 +9,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.get("/buscar_productos")
-def buscar_productos(q: str = "", user: TokenData = Depends(get_current_user)):
-    conexion = conectar_bd()
-    cursor = None
-    try:
-        cursor = conexion.cursor(dictionary=True)
-        if q == "":
-            cursor.execute("""
-                SELECT p.id_producto, p.nombre_producto, p.precio_sugerido, p.precio_costo, p.codigo_barras, p.unidad_medida
-                FROM productos p
-                LEFT JOIN (
-                    SELECT producto, COUNT(*) as ventas FROM movimientos WHERE id_tienda = %s GROUP BY producto
-                ) m ON p.nombre_producto = m.producto
-                WHERE p.id_tienda = %s AND p.activo = 1
-                ORDER BY m.ventas DESC LIMIT 15
-            """, (user.id_tienda, user.id_tienda))
-        else:
-            cursor.execute(
-                "SELECT id_producto, nombre_producto, precio_sugerido, precio_costo, codigo_barras, unidad_medida FROM productos WHERE nombre_producto LIKE %s AND activo = 1 AND id_tienda = %s LIMIT 10",
-                (f"%{q}%", user.id_tienda)
-            )
-        return cursor.fetchall()
-    finally:
-        if cursor:
-            cursor.close()
-        conexion.close()
-
-
 @router.get("/productos")
 def obtener_todos_productos(user: TokenData = Depends(get_current_user)):
     conexion = conectar_bd()
