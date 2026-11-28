@@ -1,6 +1,6 @@
 async function loginSaaS() {
     const usr = document.getElementById('login-user-saas').value.trim();
-    const pwd = document.getElementById('login-pass-saas').value.trim();
+    const pwd = document.getElementById('login-pass-saas').value;
     if(!usr || !pwd) return alert("Ingresa usuario y contraseña.");
 
     try {
@@ -43,9 +43,9 @@ function cerrarCambiarPassword() {
 }
 
 async function guardarCambiarPassword() {
-    const actual = document.getElementById("pwd-actual").value.trim();
-    const nueva = document.getElementById("pwd-nueva").value.trim();
-    const repetir = document.getElementById("pwd-repetir").value.trim();
+    const actual = document.getElementById("pwd-actual").value;
+    const nueva = document.getElementById("pwd-nueva").value;
+    const repetir = document.getElementById("pwd-repetir").value;
     const msg = document.getElementById("pwd-msg");
     const btn = document.getElementById("btn-guardar-pwd");
     msg.className = "small mb-2 text-danger";

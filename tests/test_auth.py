@@ -129,3 +129,9 @@ def test_usuario_inactivo_da_401(client, tienda_nueva, crear_usuario):
     u = crear_usuario(tienda_nueva)
     _sql("UPDATE usuarios SET activo = 0 WHERE id_usuario = %s", (u["id_usuario"],))
     assert client.get("/yo", headers=u["headers"]).status_code == 401
+
+
+def test_login_no_recorta_espacios_de_la_contrasena(client, tienda_nueva, crear_usuario):
+    u = crear_usuario(tienda_nueva, password=" clave con espacios ")
+    assert _login(client, u["username"], " clave con espacios ").status_code == 200
+    assert _login(client, u["username"], "clave con espacios").status_code == 401
