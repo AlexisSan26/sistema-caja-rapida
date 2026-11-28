@@ -69,24 +69,6 @@ def test_no_se_puede_borrar_producto_de_otra_tienda(client, dos_tiendas):
     assert id_producto_b in ids_b, "¡Tienda A pudo archivar/borrar un producto de Tienda B!"
 
 
-def test_descontar_stock_de_producto_ajeno_da_404(client, dos_tiendas):
-    a, b = dos_tiendas["a"], dos_tiendas["b"]
-
-    resp = client.post("/registrar_producto", headers=b["headers"],
-                       json={"nombre_producto": "Stock de B", "precio_sugerido": 5, "stock_actual": 100})
-    id_producto_b = resp.json()["id_producto"]
-
-    resp = client.post(f"/descontar_stock/{id_producto_b}", headers=a["headers"], params={"cantidad": 50})
-    assert resp.status_code == 404
-
-    productos_b = client.get("/productos", headers=b["headers"]).json()
-    prod = next(p for p in productos_b if p["id_producto"] == id_producto_b)
-    # Confirmamos que el stock de B no se movió consultando el inventario completo
-    inventario_b = client.get("/inventario", headers=b["headers"]).json()
-    inv = next(p for p in inventario_b if p["id_producto"] == id_producto_b)
-    assert inv["stock_actual"] == 100, "¡Tienda A pudo descontar stock de un producto de Tienda B!"
-
-
 def test_turnos_y_movimientos_no_se_mezclan(client, dos_tiendas):
     a, b = dos_tiendas["a"], dos_tiendas["b"]
 

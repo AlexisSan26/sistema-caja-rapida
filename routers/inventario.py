@@ -255,28 +255,6 @@ def listar_proveedores(user: TokenData = Depends(get_current_user)):
         conexion.close()
 
 
-@router.post("/descontar_stock/{id_producto}")
-def descontar_stock(id_producto: int, cantidad: float = 1, user: TokenData = Depends(get_current_user)):
-    if cantidad <= 0:
-        raise HTTPException(status_code=400, detail="La cantidad debe ser mayor a cero")
-    conexion = conectar_bd()
-    cursor = None
-    try:
-        cursor = conexion.cursor()
-        cursor.execute(
-            "UPDATE productos SET stock_actual = stock_actual - %s WHERE id_producto = %s AND id_tienda = %s",
-            (float(cantidad), id_producto, user.id_tienda)
-        )
-        conexion.commit()
-        if cursor.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Producto no encontrado")
-        return {"mensaje": "Stock actualizado"}
-    finally:
-        if cursor:
-            cursor.close()
-        conexion.close()
-
-
 @router.post("/registrar_merma")
 def registrar_merma(m: MermaProducto, user: TokenData = Depends(get_current_user),
                     idempotency_key: str | None = Header(default=None, max_length=64)):
