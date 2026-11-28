@@ -117,7 +117,7 @@ async function verDetalleHistorial(idTurno) {
 
                                 return `<tr>
                                     <td style="font-size:.8rem;">${m.hora || '--'}</td>
-                                    <td style="font-size:.85rem;">${badge}${m.producto || '-'}</td>
+                                    <td style="font-size:.85rem;">${badge}${esc(m.producto) || '-'}</td>
                                     <td class="text-center">${m.cantidad}</td>
                                     <td class="text-center">$${parseFloat(m.total_movimiento).toFixed(2)}</td>
                                 </tr>`;

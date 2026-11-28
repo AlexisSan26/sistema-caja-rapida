@@ -19,9 +19,9 @@ async function cargarClientes() {
                         <small class="text-muted">${esc(c.telefono || '')}</small>
                     </div>
                     <div class="${colorSaldo} me-2">${textoSaldo}</div>
-                    <button class="btn btn-sm btn-outline-secondary py-0 px-2 me-1" onclick="editarNombreCliente(${c.id_cliente}, '${esc(c.nombre)}')" title="Editar nombre">🏷️</button>
-                    <button class="btn btn-sm btn-outline-secondary py-0 px-2 me-1" onclick="editarLimiteCliente(${c.id_cliente}, '${esc(c.nombre)}', ${c.limite_credito === null ? 'null' : c.limite_credito})" title="Editar límite de crédito">✏️</button>
-                    <button class="btn btn-sm btn-outline-danger py-0 px-2" onclick="eliminarCliente(${c.id_cliente}, '${esc(c.nombre)}')">🗑️</button>
+                    <button class="btn btn-sm btn-outline-secondary py-0 px-2 me-1" data-id="${c.id_cliente}" data-nombre="${esc(c.nombre)}" onclick="editarNombreClienteBtn(this)" title="Editar nombre">🏷️</button>
+                    <button class="btn btn-sm btn-outline-secondary py-0 px-2 me-1" data-id="${c.id_cliente}" data-nombre="${esc(c.nombre)}" data-limite="${c.limite_credito === null ? '' : esc(c.limite_credito)}" onclick="editarLimiteClienteBtn(this)" title="Editar límite de crédito">✏️</button>
+                    <button class="btn btn-sm btn-outline-danger py-0 px-2" data-id="${c.id_cliente}" data-nombre="${esc(c.nombre)}" onclick="eliminarClienteBtn(this)">🗑️</button>
                 </div>
             </div>`;
         }).join("");
@@ -152,6 +152,15 @@ async function confirmarAbono() {
     } catch (e) { mostrarError("No se pudo confirmar el abono. Toca Confirmar otra vez: no se duplicará."); }
     finally { enviandoAbono = false; toggleBotones('button[onclick="confirmarAbono()"]', false); }
 }
+
+// #70: los botones de la lista no pasan datos dentro del JS del onclick (un apóstrofo o una comilla en el nombre lo rompía);
+// leen id y nombre de data-* y llaman a la función original.
+function editarNombreClienteBtn(btn) { editarNombreCliente(parseInt(btn.dataset.id, 10), btn.dataset.nombre); }
+function editarLimiteClienteBtn(btn) {
+    const lim = btn.dataset.limite;
+    editarLimiteCliente(parseInt(btn.dataset.id, 10), btn.dataset.nombre, lim === '' ? null : parseFloat(lim));
+}
+function eliminarClienteBtn(btn) { eliminarCliente(parseInt(btn.dataset.id, 10), btn.dataset.nombre); }
 
 async function eliminarCliente(idCliente, nombre) {
     if (!confirm(`¿Eliminar a "${nombre}"?\n\nSolo se puede eliminar si no tiene saldo pendiente.`)) return;

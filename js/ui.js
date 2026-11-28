@@ -78,7 +78,7 @@ function construirTicketHTML(datos, idTurno, momentoCierre = null) {
     if (datos.reglas_resumen) {
         for (const [nombre, total] of Object.entries(datos.reglas_resumen)) {
             if (total > 0) {
-                deduccionesHTML += `<p class="text-muted mb-1">Menos ${nombre}: <strong>-$${total.toFixed(2)}</strong></p>`;
+                deduccionesHTML += `<p class="text-muted mb-1">Menos ${esc(nombre)}: <strong>-$${total.toFixed(2)}</strong></p>`;
             }
         }
     }
@@ -139,7 +139,7 @@ async function cargarAlertas() {
             const esCad = a.alerta === 'POR_CADUCAR';
             const color = esCad ? 'border-warning' : 'border-danger';
             const icono = esCad ? '⚠️' : '📉';
-            const msg = esCad ? `Caduca: ${a.fecha_caducidad}` : `Stock: ${a.stock_actual} (mín. ${a.stock_minimo})`;
+            const msg = esCad ? `Caduca: ${esc(a.fecha_caducidad)}` : `Stock: ${esc(a.stock_actual)} (mín. ${esc(a.stock_minimo)})`;
             return `<div class="card mb-2 shadow-sm ${color}" style="border-width:2px;">
                 <div class="card-body py-2 px-3">
                     <div class="d-flex justify-content-between">
