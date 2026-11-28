@@ -75,3 +75,18 @@ def test_producto_con_precio_o_stock_negativo_se_rechaza(client, dos_tiendas):
                        json={**base, "precio_sugerido": -1}).status_code == 422
     assert client.post("/registrar_producto", headers=a["headers"],
                        json={**base, "stock_actual": -1}).status_code == 422
+
+
+
+def test_reporte_productos_rechaza_dias_fuera_de_rango(client, dos_tiendas):
+    a = dos_tiendas["a"]
+    for dias in (0, -5, 10000):
+        r = client.get(f"/reporte_productos?dias={dias}", headers=a["headers"])
+        assert r.status_code == 422
+
+
+def test_reporte_productos_acepta_los_valores_del_selector(client, dos_tiendas):
+    a = dos_tiendas["a"]
+    for dias in (7, 30, 9999):
+        r = client.get(f"/reporte_productos?dias={dias}", headers=a["headers"])
+        assert r.status_code == 200

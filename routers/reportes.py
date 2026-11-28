@@ -1,6 +1,6 @@
 import logging
 from datetime import datetime, timedelta
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from database import conectar_bd
 from auth import get_current_user
 from models import TokenData
@@ -10,7 +10,7 @@ router = APIRouter()
 
 
 @router.get("/reporte_productos")
-def reporte_productos(dias: int = 7, user: TokenData = Depends(get_current_user)):
+def reporte_productos(dias: int = Query(7, ge=1, le=9999), user: TokenData = Depends(get_current_user)):
     conexion = conectar_bd()
     cursor = None
     try:
