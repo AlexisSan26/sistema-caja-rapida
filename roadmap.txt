@@ -1,0 +1,223 @@
+Roadmap maestro — Caja Rápida
+Combina: roadmap de features/pricing, roadmap operativo del SaaS, y hallazgos de la auditoría técnica.
+Ordenado por urgencia real (riesgo irreversible/explotable primero), no por fase original.
+Reglas de trabajo: cambios quirúrgicos sin refactor, leer el repo antes de tocar, bloque exacto a buscar y a reemplazar, probar en local antes del commit, cambios de BD fuera del horario de Novedades Portilla y toda UI nueva debe verse bien en teléfono.
+Última actualización: 28 nov 2026 — contrastado con el repo (main, 216 commits, último 890959f). Tests: corrida local del 28 nov reportada por Alexis con `pytest tests/ -v`: 161 passed, sin xfail (el repo tiene 146 funciones de test; pytest recolecta 161 casos por la parametrización). Desde el 25 nov se cerraron #93, #70, #14, #69, #54, #104, #51, #56, #102, #105 y #112 (código); #109 quedó parcial. Siguen parciales #83, #86, #77, #96 y #35 (casi cerrado); #64 y #89 casi cerrados. Marcas: ✅ hecho · ⚠️ reabierto o parcial · 🆕 nuevo · 🔎 no se puede verificar desde el repo · ⚡ mejora rápida (≤1 h). Hay una versión más detallada, con más números de línea y notas, en Roadmap_Caja_Rapida.md.
+📝 Nota: el fix de registrar_producto (ver #89 punto 4) ya está en main (commit 672093e).
+📝 Nota: ✅ el ALTER TABLE productos ADD COLUMN controla_stock (#114) ya corrió en Aiven (confirmado en el dump del 25 nov; db/migraciones/001_controla_stock.sql). El código que usa esa columna está en main (commits 2bd5933, d803b8c y df0ffc3).
+📝 Nota: ✅ la tabla operaciones_idempotentes (#66) ya existe en Aiven (confirmado en el dump del 25 nov) y ya está definida en db/schema.sql y db/migraciones/002_operaciones_idempotentes.sql. El código que la usa está en main (helpers.py:42).
+📝 Nota (28 nov): como el repo se lee desde main, los commits de #54 y #104 (26 nov) ya están en el código que Render despliega si el deploy es automático. 🔎 Confirmar en el próximo corte de Novedades Portilla: deducciones, fondo y ticket.
+⏰ CON FECHA LÍMITE — 21 dic 2026
+- #113. ✅ RESUELTO POR AHORA — Alexis contrató el plan Developer de Aiven (5 USD/mes), confirmado el 21 nov, antes del fin del plan gratuito (21 dic 2026). Sigue pendiente que MySQL 8.0 ya no tiene soporte desde el 31 oct.
+- Aviso de la consola de Aiven (7 nov). Con el plan de pago ya no aplica el cierre del servicio gratuito. 🔎 Confirmar que el servicio quedó en el plan Developer y cuáles son los respaldos y la retención del plan nuevo.
+- Opciones (histórico): Developer de Aiven, $5 USD/mes (1 CPU, 1 GB de RAM, 8 GB, siempre encendido, un solo nodo y sin SLA) — elegida. Alternativa gratis: TiDB Cloud Starter, compatible con MySQL (🔎 regiones, pausa por inactividad y FOR UPDATE sin probar) — queda como plan B, ya sin urgencia.
+- Decisión vigente: no subir a MySQL 8.4 todavía (es irreversible).
+- Pasos que siguen: mysqldump periódico de datos y de esquema (#107) → db/schema.sql en el repo (#35: ya está en main desde el 25 nov, commits 188e12a y 1ee746d; falta probarlo en un esquema vacío de MySQL local) → ventana de mantenimiento de Aiven de madrugada si se toca la versión.
+- Mantenimiento pendiente aplicado el 7 nov; el servicio volvió a «Correr». 🔎 Falta confirmar la prueba posterior: una venta de $1 y un corte.
+🔴 AHORA — seguridad + datos (sin puntos abiertos; quedan solo 🔎 por confirmar)
+- #1. ✅ Deshabilitar /docs y /openapi.json en producción.
+- Verificado en main.py: solo se activan si ENV == "development".
+- #2. ✅ Dejar de filtrar str(e) al cliente (commit e483a60). Bonus: 9 endpoints del frontend sin validar res.ok, corregido (commit c6b6113).
+- #3. ✅ Quitar DEFAULT '1' de id_tienda en las 8 tablas que lo tenían.
+- #4. ✅ Invalidar sesión al editar rol o tienda de un usuario (commits 5d132de, f5916c7).
+- Antes reabierto porque faltaba en reset de contraseña y eliminación de usuario; cerrado con #62 (commit 5f43dad).
+- #5. ✅ Fijar versiones en requirements.txt (commit 070fcd1).
+- #6. ✅ Sacar cajarapida.zip y .idea/ del repo (commit 6094fc3).
+- #7. ✅ Enforcement de impago: estado_pago conectado a get_current_user (commit 99c4a93).
+- Falta la UX del 402 → #67 (el frontend ya muestra el detail, #92 ✅).
+- #8. ✅ Documentar alta de cliente nuevo (commit e057a1a). El archivo ahora es docs/alta-cliente-nuevo.md (renombrado en f907673).
+- #9. ✅ Resuelto duplicado index.html / index_v2.html (commit a9cf85d). Quedan copias de diseño en propuestas-diseno/, que no se ejecutan.
+- #10. ✅ Prueba real de restauración del backup (19 jul 2026).
+- #11. ✅ RECLASIFICADO — ya estaba resuelto. Mensajes de error responsivos en móvil (css/main.css línea 3, #aviso-error).
+- #59. ✅ Rotar la contraseña de Aiven — hecho por Alexis el 1 nov.
+- Los commits 615b6a6 y 9aa1507 tenían la contraseña vieja en el historial público; tras rotarla ya no sirve. 🔎 Confirmar que también se revisaron la lista de IPs permitidas y los logs de conexión.
+- #60. ✅ Rotar SECRET_KEY de Render — hecho por Alexis el 1 nov. 🔎 No verificable desde el repo.
+- #61. ✅ Cerrar la fuga entre tiendas en entradas + tests (commits 7370393 y c703c84, 15 nov).
+- Entradas y ventas validan que los id_producto sean de la tienda (400 «Uno o más productos no pertenecen a esta tienda»); el historial de entradas filtra por tienda; se borraron /entrada_mercancia y /resurtir_por_codigo (parte de #93). Tests en tests/test_inventario_entradas.py y tests/test_ventas_stock.py.
+- Dato del dump del 21 nov: 0 de 35,975 movimientos apuntan a un producto de otra tienda.
+- #62. ✅ Revocar sesiones al resetear contraseña y al eliminar usuario (commit 5f43dad, 15 nov). Completa #4. Con test.
+- #63. ✅ Hash de relleno válido en el login (commit b744559, 15 nov): se verifica siempre contra un hash válido y ya no se puede enumerar usuarios.
+Ya no bloquea el alta de la tienda #2 ninguno de los pendientes de seguridad (#61, #62, #63 y #95 ✅).
+🔴 DINERO DE LA TIENDA — esta semana
+Novedades Portilla usa el sistema todos los días: lo que toque el corte, el stock o el turno va primero.
+- #65. ✅ Separar efectivo de tarjeta/transferencia en el corte (commit f937103, 1 nov). Incluye #53 ✅.
+- El corte cuenta como ingresos solo el efectivo y el ticket muestra «Ventas:» con una línea por método. 🔎 Confirmar con la tienda que las deducciones por regla se calculen solo sobre ventas en efectivo. (Los tests ya verifican que la regla de deducción solo cuenta ventas en efectivo.)
+- #88. ✅ El corte ya no cuenta doble con dos productos del mismo nombre (commit 2607faa, 1 nov).
+- Una fila por venta: usa id_producto_ref y, si es NULL, busca un solo producto por nombre. Caso real: una venta de $10 con tres «cigarros» daba −$30. Ahora cubierto por test (test_nombres_repetidos_no_duplican_la_deduccion). 🔎 Confirmar con una venta nueva en la tienda: −$10 y neto $0.00.
+- #89. ⚠️ CASI CERRADO — Nombres duplicados: stock y carrito inconsistentes.
+- ✅ El carrito fusiona por id_producto y no por nombre (ventas.js:331-333, commit 2607faa).
+- ✅ (2) Una venta sin id_producto ya descuenta (y devuelve) stock de un solo producto, el de menor id (commit 3f3dddb); el fiado descuenta por id_producto cuando viene (commit ee1d6f6).
+- ✅ (3) El fiado ya manda id_producto (ventas.js:158).
+- ✅ Extra: no se puede crear ni renombrar un producto sin código de barras con un nombre que ya existe (commit 6b7bcf1).
+- ✅ (1) Tecleando el nombre, el datalist distingue las opciones por nombre · código · precio (commit b8e39f3, 21 nov).
+- ✅ (4) El backend ya devuelve el id de productos (no el de productos_globales) al registrar un producto (commit 672093e, 15 nov). 🔎 El frontend todavía no usa ese id.
+- Pendiente (borde, poco probable): al agregar por código de barras un producto por peso cuyo nombre está repetido, manejarEnterProducto pone el nombre en el input y agregarALista resuelve al primero con ese nombre. En el dump del 21 nov hay 26 nombres repetidos entre los productos activos de Novedades Portilla.
+- #100. ✅ Tests de la lógica de dinero — tests/test_corte_dinero.py (commit 7fef304, 15 nov).
+- Cubre efectivo + tarjeta, abono de fiado, retiro, fondo, regla de deducción, gasto fijo, turno cerrado con snapshot y el caso real de #88 (tres «cigarros»). Es la puerta de calidad antes de cualquier migración de base. Corrida local del 28 nov: 161 passed (la anterior registrada era del 15 nov: 92 passed, 4 xfailed).
+- #92. ✅ (commit 621ca9c, 15 nov) + #67. Un 402, 429 o 5xx ya no se lee como «turno cerrado».
+- turno_actual y el guardado de la venta revisan res.ok y muestran el detail del servidor. Falta el período de gracia y el aviso previo de pago → #67 y #32.
+- Observación 21 nov: con un 402/5xx sostenido, el sondeo del turno (cada 8 s) repite el aviso de error; evaluar mostrarlo una sola vez.
+- #66. ✅ — Idempotencia de ventas, abonos, fiados y entradas (commits 18ae5a2 a 3e29223, 25 nov).
+- Problema original: si el POST llega pero la respuesta se pierde, el reintento duplica (dinero doble en el corte y stock descontado dos veces).
+- Cómo quedó (cambió el plan del 21 nov, que era sin DDL): el cliente manda un encabezado Idempotency-Key atado al carrito/operación (js/api.js: claveIdempotente / liberarClaveIdempotente) y el servidor lo reserva dentro de la misma transacción en la tabla operaciones_idempotentes (helpers.py: _idem_reservar / _idem_guardar). Un reintento devuelve la respuesta original con repetido=True sin insertar ni descontar; la misma clave con otro contenido o endpoint responde 409; si la operación falla, el rollback libera la clave. Sin clave (frontend viejo en caché) no hace nada. Esto requirió una tabla nueva: ✅ ya existe en Aiven (ver nota arriba).
+- Cubre: registrar_venta_lote (18ae5a2, e46aa71), registrar_movimiento — retiros y fondo (c4ed1d9), agregar_fiado_lote (b25aa8b), registrar_abono (3885227), entrada_mercancia_lote (f2ee525) y registrar_merma (3e29223). Tests en tests/test_idempotencia.py. El formulario o el lote se conserva si falla el guardado.
+- Prerrequisito de #30 (ya cumplido).
+- #64. ⚠️ CASI CERRADO — Integridad del borrado de movimientos (ventas.py:71-167).
+- ✅ Rechaza cancelar un movimiento o un ticket de un turno CERRADO (commit ccbbcb3, 21 nov); se quitó el xfail del test.
+- ✅ Cancelar un COBRO_FIADO ya deshace el abono (commit bf18f32, 25 nov): el abono y su movimiento comparten abonos.id_lote (migración 003, ya aplicada en Aiven). Si la cuenta estaba SALDADA se reabre; si el cliente ya tiene otra cuenta abierta, el monto se suma a esa deuda como «Abono cancelado dd/mm». Con tests en tests/test_fiados.py. Los abonos anteriores a #64 no tienen id_lote y no se pueden revertir.
+- Pendiente: solo el rol (c): que únicamente el dueño pueda borrar movimientos, se completa con #28.
+- #104. ✅ (código) / 🔎 (tienda) — Fondo de caja y corte (commits 1cb9ef5 y 54bc52b, 26 nov).
+- (a) ✅ Ya hay forma de registrar el fondo después de omitirlo (js/ventas.js: omitirFondoInicial, js/turno.js) y solo se permite un fondo por turno (routers/ventas.py:50-52); con test en tests/test_corte_dinero.py. (b) ✅ Se aclaró en pantalla (index.html) que el efectivo declarado NO incluye el fondo; la fórmula no cambió. 🔎 Confirmar con la tienda que así cuentan el efectivo.
+- #54. ✅ (código) / 🔎 (tienda) — Cigarros netos y time netos: reglas por productos seleccionados (commit ef9acba, 26 nov).
+- Desde este commit, en un turno abierto las reglas de deducción coinciden SOLO por id_producto (ids_productos); las claves por palabra clave (subcadena) solo aplican a turnos cerrados antiguos que no tienen desglose guardado (helpers.py:~162). La pantalla de configuración muestra cuántos productos tiene cada regla (config_ticket.js:60).
+- 🔎 Riesgo operativo: la regla «Cigarros» de Novedades Portilla usaba la clave «cigarro» y el id 177 (Time). Con el cambio, si en Configuración esa regla no tiene seleccionados los productos de cigarros y de Time, el corte deducirá $0. Confirmar en la tienda que cada regla tenga sus productos marcados. Un «neto a entregar» negativo no es un error: los gastos fijos de Configuración se descuentan completos en cada corte.
+🟠 DESPUÉS — antes de escalar a más tiendas
+Deuda técnica de la auditoría
+- #12. ✅ README.md real (commit 4770190). Reescrito y actualizado en f907673 (28 nov); ver #109.
+- #13. ✅ Test de aislamiento multi-tenant (commits 63c2fd3, 44f55ed, ampliado en 7fef304).
+- Antes eran 9 tests; hoy son 146 funciones de test (161 casos recolectados por pytest) repartidas en test_admin, test_aislamiento_multitenant, test_auth, test_corte_dinero, test_fiados, test_idempotencia, test_inventario_entradas, test_turno_candado, test_validaciones y test_ventas_stock. Corrida local del 28 nov: 161 passed y sin xfail. Cubren entradas, fiados, ventas, auth y /admin/*. Nota: correr siempre `pytest tests/` en una terminal limpia; una corrida anterior colgada deja locks en el schema caja_rapida_test y las siguientes se quedan esperando.
+- #14. ✅ Unificar esc() en ui.js (commit ec4bdaa) y completar los faltantes (commits 51cc1e9 y b7308a6, 28 nov; ver #70). 🔎 No se auditó cada interpolación de innerHTML una por una.
+- #15. ✅ FK de log_auditoria → tiendas (DDL directo en Aiven, 19 jul).
+- #16. ✅ precio_costo y cantidad_real: FLOAT → DECIMAL (DDL directo en Aiven, 19 jul). diferencia en el corte aún con ruido decimal → #81.
+- #17. ⚠️ REABIERTO (por verificar) — Rate limiting global (commit da7dfea). Falta confirmar la IP real detrás del proxy → #73.
+- #18. ✅ Switch local/producción replicado en admin.js (commit 3b9c180).
+- #19. ✅ Selector de «Tipo de movimiento» de <select> a botones (ya estaba implementado).
+- #20. ✅ «Resumen del día» (dashboard del turno, commit 11989af) — cerrado según confirmación de Alexis.
+- #21. ✅ Corte con efectivo declarado y desglose congelado (commits 45f0fb4 + f937103).
+Integridad de dinero y turnos
+- #71. ✅ admin_desactivar_tienda ya pone turno_activo = NULL (commit f57bca8, 21 nov); se quitó el xfail del test.
+- #72. ✅ FONDO_CAJA ya no se suma como venta en reportes de admin (commit f57bca8, 21 nov).
+- #75. ✅ actualizar_producto ya no pisa el stock (commit b0e1420, 25 nov): el formulario manda stock_anterior (models.py, inventario.js) y el servidor suma la diferencia al stock real de ese momento (inventario.py:180), así no se pierden las ventas ocurridas mientras el formulario estaba abierto. Con test en tests/test_ventas_stock.py. Cobra importancia con el conteo de existencias de Novedades Portilla (#114): hacerlo al cierre.
+- #76. ✅ Una venta ya no puede entrar justo después del corte (commits f4599b2 y 615b689, 25 nov): la consulta que valida el turno ABIERTO usa FOR SHARE en la venta por lote, el movimiento (ventas.py:40, con FOR UPDATE solo para el fondo), el abono y al cancelar un movimiento o un ticket. Con tests en tests/test_turno_candado.py (pasan en la corrida del 28 nov).
+- #77. ⚠️ PARCIAL — Zona horaria del servidor (reportes.py:18): ✅ el corte de los últimos N días ya usa NOW() de MySQL, que es hora de México porque database.py fija la zona -06:00 (commit f57bca8). Pendiente: el parámetro dias sigue sin tope y mezcla unidades (reportes.py:13, `dias: int = 7`; un Query(7, ge=1, le=365) lo resuelve).
+- #78. except y rollback faltantes (severidad baja: el pool ya usa pool_reset_session=True).
+- El riesgo real es un 500 sin log ni mensaje claro.
+- #90. ✅ eliminar_cliente ya calcula bien el saldo con dos subconsultas, como listar_clientes (fiados.py, commit 5cdbef4, 25 nov): ya no se puede borrar a un cliente con deuda parcial. Se quitó el xfail del test.
+- #91. ✅ Un abono mayor al saldo ya se rechaza con 400 (fiados.py, registrar_abono, commit e975afd, 25 nov): el excedente ya no se pierde ni infla el efectivo del corte. Se quitó el xfail del test.
+Seguridad y accesos
+- #68. ✅ Validaciones Pydantic (commits c4727cf y bf628b5, 25 nov): Literal para metodo_pago, rol y estado_pago; cantidades y precios ≥ 0 (gt=0 en Movimiento, abono y entradas); contraseña de 6 a 72 caracteres; nombre de cliente no vacío; efectivo_declarado ≥ 0. Cierra #49. Con tests en tests/test_validaciones.py. Nota: los ítems de venta por lote y de fiado usan ge=0, o sea que aceptan 0; decidir si se endurece a gt=0.
+- #69. ✅ CORS (commit 890959f, 28 nov): ALLOWED_ORIGINS se limpia con strip() y sin «/» final, el default es solo el origen (https://alexissan26.github.io) y los localhost solo se agregan con ENV == "development" (main.py:35-37). El modo de desarrollo para probar desde el teléfono en la red local (LAN_ORIGIN_REGEX) ya está condicionado a ENV == "development" (main.py:39). 🔎 Confirmar en Render que ALLOWED_ORIGINS no incluya ruta y probar el login desde GitHub Pages tras el deploy. El README todavía dice el default viejo y que los localhost siempre están permitidos → #109.
+- #70. ✅ XSS dentro de la tienda (commits 51cc1e9 y b7308a6, 28 nov): esc() agregado en ui.js y historial.js, y los botones de fiados.js y admin.js ahora llevan data-id / data-nombre y leen el dato del botón en lugar de ponerlo dentro del onclick. Las únicas tarjetas que aún pasan un valor en el onclick (turno.js:243 y 254) usan una clave generada por el sistema (id de lote o mov_<id>), no texto del usuario. Cierra #14 y #52.
+- #73. 🔎 Verificar el rate limit detrás del proxy de Render (--proxy-headers) y cuántos workers corren (la caché de auth es por proceso). El repo no menciona el comando de arranque de Render.
+- #74. Subresource Integrity en Bootstrap, html5-qrcode y Chart.js (sin atributos integrity en index.html ni admin.html al 28 nov).
+- #79. Validar el certificado SSL de Aiven (ssl_ca en database.py; hoy solo ssl_disabled: False).
+- #86. ⚠️ PARCIAL — Login con 429: ✅ ya avisa en vez de «usuario o contraseña incorrectos» (commit f57bca8, 21 nov). Pendiente: auth.js:3 todavía hace trim() a la contraseña.
+- #28. Rol «dueño» + permisos por rol.
+- admin.py solo acepta superadmin y cajero (models.py:6, Rol = Literal["superadmin", "cajero"]). Hoy un cajero puede cambiar precios, archivar productos, editar existencias, cambiar la configuración del corte y borrar movimientos. Bloquea #29, #42 y #64(c).
+- #93. ✅ Eliminar endpoints sin uso (commits 04d1210, 63d7da9, 4e013a5 y 9b22836, 28 nov): se borraron /descontar_stock (y su test), /agregar_fiado, /buscar_productos, /productos (los tests usan /inventario) y la función borrarMovimiento(), y /registrar_movimiento solo acepta RETIRO y FONDO_CAJA (ventas.py:26). Con los de #61 (/entrada_mercancia y /resurtir_por_codigo) ya no queda ninguno de la lista.
+- /despertar no usa ningún JS pero SÍ lo usa el cron job (confirmado por Alexis): no borrarlo.
+- Las referencias a VENTA que quedan en ventas.py:152 y :225 son de la lógica para cancelar ventas, no de la rama eliminada. propuestas-diseno/index_v2.html conserva copias viejas, pero no se ejecuta.
+- #94. 🆕 Auditoría delgada: _log solo se usa en 3 lugares; faltan precios, stock, configuración del corte, cortes y todas las acciones del superadmin.
+- #95. ✅ Cambio de contraseña por el propio usuario (PUT /yo/password, commit b4ca198) con modal en el menú (commit 1ccad6d), 15 nov.
+- #96. ⚠️ PARCIAL — Endurecer al superadmin. ✅ (commit 5c699c6, 25 nov) admin_crear_usuario ya responde «La tienda no existe» (404) en vez del mensaje de username duplicado, y un superadmin ya no puede quitarse su propio rol (antes ya no podía eliminarse a sí mismo), así que en la práctica siempre queda al menos uno. Pendiente: backoff por usuario en el login.
+Operación SaaS
+- #35. ⚠️ CASI CERRADO — Migraciones versionadas (db/schema.sql + archivos .sql numerados).
+- Ya está en main (25 nov): db/schema.sql con las 13 tablas y la vista v_alertas, generado del dump de Aiven del 25 nov (commit 188e12a), y db/migraciones/001_controla_stock.sql, 002_operaciones_idempotentes.sql y 003_abonos_id_lote.sql (commit 1ee746d), las tres ya aplicadas en Aiven. productos.activo (0/1/2 = inactivo/activo/archivado) ya está documentado en el schema. El README ya menciona db/ y cómo cargar el schema (f907673, 28 nov). Pendiente 🔎: probar schema.sql en un esquema vacío de MySQL local.
+- #99. 🆕 Staging y rollback: un segundo servicio de Render con una base de pruebas; todo DDL se prueba ahí y se aplica a Aiven fuera de horario.
+- #107. 🆕 Respaldo y recuperación.
+- Con el plan Developer (#113) ya no es urgente por fecha, pero sigue siendo importante: mysqldump de datos y de esquema fuera de Aiven, repetido cada cierto tiempo. 🔎 Confirmar la retención de los respaldos del plan nuevo (antes: 3 días) y repetir la prueba de restauración (la última es del 19 jul).
+- #30. Modo offline (service worker + cola en IndexedDB + Idempotency-Key de #66). Su prerrequisito #66 ya está ✅.
+- #32. Período de gracia + aviso previo de pago (3-5 días antes de bloquear). Se combina con #67 y #98.
+- #33. Onboarding semi-automático. Solo después de #61, #62, #63 y #95 (ya cumplido).
+- #31. Precarga de catálogo por categoría de tienda.
+- #111. ✅ PWA instalable (commit b0790af, 31 oct): manifest.json real con display: standalone.
+- 🔎 Pendiente confirmar que abra en GitHub Pages y reinstalar el acceso directo en el teléfono de la tienda.
+- #112. ✅ (código) / 🔎 (tienda) ⚡ Mostrar un número de versión en el menú ☰ (commits e46bc00 y f01dfd0, 26 nov): js/api.js:7 define VERSION_APP (formato fecha-n.º de commit, hoy «2026.11.28-216») y index.html:33 lo muestra. El número lo actualiza un hook pre-commit que NO está en el repo (vive en tu máquina): si cambias de equipo, hay que recrearlo. Pendiente 🔎: en el teléfono de la tienda confirmar que se refresca deslizando hacia abajo, y probar el escáner y la reimpresión.
+Features — Plan Pro (hechas y diferidas)
+- #24. ✅ Límite de crédito en fiados (ya estaba implementado).
+- #25. ✅ Top 10 productos más vendidos (GET /reporte_productos).
+- #26. ✅ Método de pago en abonos de fiado (ya estaba implementado).
+- #27. ✅ Precio de costo en resurtido (ya estaba implementado).
+- #52. ✅ Modificar nombres de clientes fiados (commit bd77fb2). El onclick ya se cambió por data-id / data-nombre con #70.
+- #22. ⏸️ Descuento por venta — solo frontend; prorratear en precio_unitario.
+- #23. ⏸️ Devoluciones simples (POST /devoluciones). Depende de #64 y #28; debe respetar el método de pago original.
+- #29. Corte X/Z. Depende de #28.
+🆕 NUEVO — reportado el 20 ago (estado actual)
+- #51. ✅ ⚡ El lote de resurtido se guarda en localStorage por tienda y usuario (llave resurtido_borrador_<dueño>) y sobrevive recargas (commit 9853880, 26 nov); además se puede salir del resurtido o ir a Caja sin perder la lista (commit bd4c488).
+- #52, #53 y #54. #52 ✅ y #53 ✅ (ver arriba); #54 ✅ en «Dinero de la tienda».
+- #55. Las recomendaciones no se agregan con un solo clic.
+- El <datalist> (index.html:160) dispara oninput, que solo rellena el precio. Detectar la selección (event.inputType === 'insertReplacementText') y llamar agregarALista(); probarlo en el teléfono de la tienda. Comparte el oninput con #89 (1, ya cerrado). Sin cambios al 28 nov (no hay insertReplacementText en js/).
+- #56. ✅ ⚡ Ordenar productos de menor a mayor stock (commit 97c9a13, 26 nov): casilla en Inventario; ordena una copia de la lista y los productos «sin control de stock» van al final (inventario.js:56-59). 🔎 Revisarlo en el teléfono.
+- #57. ⚡ Cuánto tiene invertido: Σ(precio_costo × max(stock_actual, 0)) con lo que ya devuelve /inventario; avisar cuántos productos no tienen costo. Ahora hay que excluir los productos con controla_stock = 0. Sin cambios al 28 nov.
+- #58. Número directo en entrada (flujo numérico de la recepción de mercancía).
+- 🔎 No aparecía en la versión detallada; puede estar cubierto por c77e7a1 (Enter en cantidad/precio). Confirmar.
+🆕 NUEVO — reportado el 14 nov (métricas de Aiven y Render)
+- #114. ✅ (código) / 🔎 (operación) — Las alertas de stock marcaban casi todo el catálogo.
+- Confirmado con el dump del 21 nov: Novedades Portilla tiene 1,411 productos activos y 1,232 en alerta (87 %); 786 con stock negativo (suman −32,504 unidades; los peores: Time −7,210, Cigarros −4,191, Huevos −3,378). Causa: el stock nunca se inicializó (solo 508 de 1,064 productos vendidos tuvieron alguna entrada; en octubre entraron 487 unidades y se vendieron 7,442; sin entradas desde el 14 nov) y los productos creados al vuelo nacen con stock 0 y mínimo 5 (ventas.js ×4, scanner.js ×2; 743 productos con mínimo 5). La idea original (no alertar con stock_minimo = 0) se descartó: solo quitaba 16 alertas.
+- Solución: casilla «No llevar control de existencias» al crear y al editar un producto (columna productos.controla_stock, default 1; commits 2bd5933, d803b8c y df0ffc3, 21 nov). Excluye al producto de /alertas (la caducidad se sigue avisando) y muestra «Sin control de stock» en Inventario y Resurtido. Las ventas siguen moviendo stock_actual por debajo.
+- Pendiente 🔎: (a) ✅ el ALTER ya corrió en Aiven (ver nota arriba); (b) Novedades Portilla: marcar los productos sin stock real (Time, Saldo, Helados, tortillas…) y hacer el conteo real de los más vendidos, editando existencias al cierre (#75 ✅ ya aplica la diferencia); (c) decidir cómo se crean los productos al vuelo (stock 0 / mínimo 5); (d) controla_stock aún no se respeta en el inventario del panel admin ni en el CSV, y merma sigue disponible (routers/admin.py no usa controla_stock al 28 nov).
+- #115. 🆕 ⚡ Arranque en frío cada mañana 🔎.
+- Render se duerme de madrugada (sin datos de ~3-4 am a ~9-10 am el 13 y el 14 nov): la primera persona que abre la app espera el arranque. /despertar (main.py:62) solo responde un JSON fijo y no toca la base. El cron job (cron-job.org) le pega de 8 am a 2 am (confirmado por Alexis el 25 y el 28 nov). Pendiente: confirmar a qué hora abre la tienda y, si hace falta, adelantar el inicio del cron ~30 min antes.
+- #83. ⚠️ PARCIAL — Pool y polling.
+- ✅ El sondeo del turno (turno.js, cada 8 s) se pausa con la pantalla apagada o la pestaña oculta y sincroniza al volver (commit f57bca8, 21 nov). Era ~96 % de las sesiones de Aiven (~69,600 de 72,519). 🔎 Medir en Aiven si bajaron las sesiones.
+- Pendiente: el pool abre las 8 conexiones al importar y falla de inmediato si se agota.
+🟡 FUTURO — cuando el negocio lo justifique (mes 3-5+)
+Arquitectura (de la auditoría)
+- #34. Capa de repositorio base que fuerce el filtro de tenant (TenantRepo). La fuga de #61 (ya cerrada) es el ejemplo.
+- #36. Logging estructurado + monitoreo de errores (Sentry o webhook a WhatsApp/Telegram en 500) y un monitor de uptime externo.
+- #37. CI/CD con GitHub Actions. Solo después de #35 y #100 (ya hecho; los tests necesitan MySQL, así que el CI tendría que levantar uno). Hoy no existe .github/ en el repo.
+- #38. JWT en cookie httpOnly + Secure + SameSite=Strict. Más relevante tras #70 (ya hecho) y #74.
+- #39. Reducir la expiración del JWT de cajeros de 30 a 7-15 días.
+- #80. Zona horaria por tienda (el -06:00 fijo falla en Quintana Roo, Sonora y la frontera).
+- #81. Dinero en float: usar Decimal o round(…, 2) en _calcular_resumen.
+- #82. 🔎 Índices: revisar con EXPLAIN reporte_productos, resumen_dashboard_turno y la consulta de pagos_digitales. Las estadísticas del 14 nov no muestran consultas lentas (todas con media de 33 ms o menos).
+- #84. productos_globales: la primera tienda que registra un código fija el nombre para todas.
+- #85. Reemplazar python-jose y passlib por PyJWT y bcrypt directo. Baja prioridad.
+- #87. Formato de impresión (58/80 mm): el cuerpo de imprimirTicketVenta sigue comentado completo (ventas.js:939-985; la función se llama en ventas.js:258 pero no hace nada) y la reimpresión usa window.open. 🔎 Pendiente: cómo se imprime hoy en la tienda.
+- #103. 🆕 Fiado y turno: id_turno no se valida ni se guarda en el fiado, y GET /cuenta_fiado/{id} puede crear dos cuentas abiertas.
+- #105. ✅ carrito_borrador sin alcance (turno.js): el borrador del carrito ahora se guarda por tienda y usuario (llave carrito_borrador_<dueño>) y se borra la llave vieja sin dueño (commit 27dc6ce, 26 nov). Lo mismo aplica al lote de resurtido (#51).
+- #110. 🆕 Política de stock negativo: hoy se vende sin stock; decidir por tienda si se permite, se avisa o se bloquea. Dato del dump del 21 nov: 786 productos con stock negativo en Novedades Portilla. controla_stock (#114) cubre solo los productos que no se cuentan.
+Features — Plan Pro
+- #40. Reporte de utilidad real (GET /reporte_utilidad). Diseñar junto con #57 y después de #101.
+- #41. Gráfica de ventas por día/semana.
+- #42. Vistas diferenciadas por rol cajero/dueño. Mismo prerrequisito que #28.
+- #43. Lista de resurtido desde alertas («Generar pedido», exportable a WhatsApp).
+- #44. Reporte por cajero. Prerrequisito: guardar id_usuario en los INSERT desde ya.
+- #101. 🆕 Costo histórico: guardar precio_costo_venta en movimientos al vender. Lo que no se guarda hoy no se recupera. Sin cambios al 28 nov (la columna no existe en db/schema.sql).
+- #106. 🆕 Exportar a CSV: el de inventario (inventario.js:268) no incluye costo ni neutraliza celdas que empiezan con =, +, - o @.
+Límites del Plan Gratuito y cobro
+- #45. ≤200 productos (bloquear en registrar_producto).
+- #46. ≤10 clientes fiados (bloquear en crear_cliente).
+- #47. Historial limitado a 7 días (GET /historial_turnos).
+- #97. 🆕 Campo plan en tiendas + require_plan(). Prerrequisito de #45-#47 y de cualquier función Pro. Sin cambios al 28 nov.
+- #98. 🆕 dia_corte no se usa: el paso a ATRASADO es manual.
+- #108. 🆕 Aviso de privacidad y términos de servicio. No soy abogado: consultar a uno antes de cobrar a más clientes.
+🧹 Housekeeping — cosmético, no urgente, no bloquea nada
+- #48. Duplicado de mostrarError() entre ui.js y admin.js.
+- #49. ✅ Inconsistencia de validación de precio_unitario entre frontend y backend (resuelto con #68, commit bf628b5).
+- #50. Script de mantenimiento: scripts/backfill_reglas_resumen.py (no existe todavía).
+- #102. ✅ ⚡ Mermas en el historial de entradas: ahora se muestran en rojo y con la unidad real (commit 43031ba, 26 nov); además la nota de la merma se guarda en el historial (commit 485e593).
+- #109. ⚠️ PARCIAL — Documentación: ✅ README limpio y actualizado (commit f907673, 28 nov): ya menciona reportes.py, tests/, db/ y las migraciones, y el doc de alta de cliente se renombró a docs/alta-cliente-nuevo.md. Pendiente: (a) actualizar en el README el default de ALLOWED_ORIGINS y la frase de que los localhost de desarrollo ya están permitidos (cambió con #69: hoy solo con ENV=development); (b) agregar el comando de arranque de Render (uvicorn con --proxy-headers, ver #73) y los detalles del cron job; (c) mencionar que pytest se corre con `pytest tests/`.
+- Alta por código de barras duplicada en manejarInputProducto y manejarEnterProducto (ventas.js): ya divergió; corregir ambos sin unificarlos.
+- Imports sin uso en auth.py y main.py (y datetime/timedelta en reportes.py tras #77).
+⚪ NO TOCAR — hasta 20+ clientes pagando (mes 6+)
+- CFDI 4.0 (requiere contrato con un PAC)
+- Recargas telefónicas / pago de servicios
+- Programa de puntos / lealtad
+- Integración con báscula
+- Integración con terminal de cobro (Mercado Pago Point / Clip)
+Pricing de referencia
+- Gratuito ($0/mes): venta en lote, método de pago, cambio, ticket, turno, corte con efectivo declarado, ≤200 productos, precio de costo, alertas de stock, mermas, catálogo global, ≤10 clientes fiados, historial 7 días, 1 usuario, soporte WhatsApp horario laboral.
+- Pro ($199/mes): todo lo anterior sin límites + descuentos, devoluciones, límite de crédito, top 10, utilidad real, gráficas, reporte por cajero, historial completo + CSV, hasta 3 usuarios con roles, resurtido, soporte prioritario, capacitación inicial.
+Resumen ejecutivo
+- Cerrado desde el 20 ago: #52, #53/#65 (el corte separa efectivo de tarjeta y transferencia), #88 (el corte ya no cuenta doble), #111 (PWA) y #59/#60 (rotados por Alexis el 1 nov).
+- Cerrado el 15 nov: #61 (fuga entre tiendas en entradas y ventas), #62 (sesiones revocadas al resetear o eliminar), #63 (hash de relleno en el login), #95 (cambio de contraseña propio), #100 (tests de dinero), #13 (suite multi-tenant ampliada) y #4, más #92 (un 402/5xx ya no parece turno cerrado) y el fix del id de registrar_producto.
+- Cerrado el 21 nov: #64 (rechazar cancelar un turno cerrado; falta ligar el abono), #89 (datalist con nombre · código · precio), #71, #72, #114 (casilla «No llevar control de existencias»), #113 (plan Developer de Aiven comprado) y las partes de #83 (sondeo pausado), #86 (aviso del 429) y #77 (NOW() de MySQL).
+- Cerrado el 25 nov: #66 (idempotencia en ventas, retiros y fondo, fiados, abonos, entradas y mermas, con la tabla operaciones_idempotentes), #75 (editar un producto ya no pisa el stock), #90 (saldo correcto al eliminar un cliente), #91 (abono mayor al saldo rechazado), #76 (FOR SHARE: ya no se cuela una escritura durante el corte), #68 y #49 (validaciones Pydantic) y, casi cerrado, #64 (cancelar un abono lo deshace; falta solo el rol) y #35 (db/schema.sql y migraciones 001-003 ya en el repo). #96 quedó parcial.
+- Cerrado el 26 nov: #104 (fondo registrable después de omitirlo y aclaración del efectivo declarado), #54 (deducciones por productos seleccionados), #56 (ordenar por menor stock), #51 (el lote de resurtido se conserva), #102 (mermas en rojo), #105 (borrador del carrito por tienda y usuario) y #112 (versión visible en el menú; falta probar en el teléfono de la tienda).
+- Cerrado el 28 nov: #70 (esc() y botones sin datos en el onclick, que también cierra #14), #93 (se borraron los endpoints sin uso y /registrar_movimiento solo acepta RETIRO y FONDO_CAJA), #69 (CORS) y, parcial, #109 (README actualizado). Corrida de tests del 28 nov: 161 passed, sin xfail.
+- Mejoras de Caja del 19-20 nov (sin número de roadmap): el foco vuelve solo al input de producto (tras borrar, cambiar pago, billetes y al volver desde el menú, y con clic en un espacio en blanco), sin teclado en pantalla táctil para la pistola Bluetooth, y Fiado abre la lista de clientes al instante con la lista precargada en memoria. Además, un modo de desarrollo para probar desde el teléfono en la red local. 🔎 Probar el foco y el teclado en el teléfono de la tienda.
+- Dinero de la tienda hoy: lo que falta de #64 es solo el rol (#28) y queda el conteo de existencias de Novedades Portilla (#114 operativo). #66 y #76 ya están cerrados y la tabla operaciones_idempotentes ya existe en Aiven. Con #54 el corte deduce solo por productos seleccionados: confirmar en la tienda que cada regla los tenga marcados.
+- Mayor riesgo para Novedades Portilla hoy: el stock negativo en 786 productos (#114 operativo y #110) y que la regla «Cigarros» quede sin productos seleccionados tras #54 (el corte deduciría $0; 🔎 verificar en Configuración). Los tests ya se corrieron el 28 nov (161 passed); conviene correr toda la suite en local con `pytest tests/` antes de cada despliegue.
+- Las métricas del 14 nov muestran que el rendimiento no es el problema: CPU de 1-2 % en Render y ~7 % en Aiven, disco al 30 %, memoria estable y 381 MB de tráfico en 14 días. Lo que sí pesaba era el sondeo (#83, 96 % de las sesiones de la base), ya pausado con la pantalla apagada.
+- Rol «dueño» (#28) sigue siendo el bloqueador implícito de #29, #42 y #64(c). Es el siguiente punto grande.
+- Lo que sobra y estorba: ya no quedan endpoints sin uso (#93 ✅); solo copias viejas en propuestas-diseno/, que no se ejecutan.
+- Siguientes pasos cortos: #77 (tope a dias), #86 (quitar trim() de la contraseña en el login), #73 (comando de arranque de Render) y #109 (README, que quedó desactualizado en CORS).
+- Decisiones tuyas pendientes: (1) ✅ resuelta en pantalla: el efectivo declarado NO incluye el fondo (#104); confirmar con la tienda; (2) confirmar con la tienda que las deducciones se calculen solo sobre efectivo (#65); (3) qué productos de Novedades Portilla pasan a «sin control de existencias» y cómo se crean los productos al vuelo (stock 0 / mínimo 5) (#114).
+- 🔎 No se pudo verificar desde el repo: que db/schema.sql carga en un esquema vacío (#35), que el servicio quedó en el plan Developer y su retención de respaldos (#113, #107), la hora de apertura de la tienda frente al cron job (#115), si Aiven fuerza la subida de MySQL 8.0, el resultado de la prueba tras el mantenimiento del 7 nov, si Render usó el SECRET_KEY por defecto (#60), el valor de ALLOWED_ORIGINS en Render y que el deploy de #69 ya se hizo, el comando de arranque y los workers (#73), los índices y las FK (#82, #96), cómo imprimen en la tienda (#87), que el manifest.json abra en GitHub Pages (#111), las reglas de deducción configuradas en la tienda tras #54, y el foco/teclado de Caja y la versión visible (#112) en el teléfono de la tienda.
+🆕 CAMBIOS SIN NÚMERO DE ROADMAP (detectados en el repo el 28 nov)
+- 1862b38. Fiados: reimprimir el ticket de un abono desde el menú de movimientos.
+- 1cdbdeb. Inventario: botón para borrar el buscador de productos.
+- 485e593. Merma: la nota de la merma se guarda en el historial de entradas (junto con #102).
+- f9a1409 y cd3179b (25 nov). Fiados: bandera enviandoAbono / enviandoCliente contra el doble envío, y refresco de la lista de clientes del desplegable de Fiado tras abonar, cancelar un abono y crear, editar o eliminar clientes. Complementa #64.
+- 06c139b, 7ab513a y ad35976. Los tres commits «correccion» ya se revisaron el 28 nov: agregan omitirFondoInicial() (parte de #104), quitan una línea duplicada en js/fiados.js (el const metodoPago sigue declarado una sola vez) y reparan una línea rota de js/api.js. Los .js pasan node --check y los 161 tests pasan; no dejaron nada a medias en #66.
