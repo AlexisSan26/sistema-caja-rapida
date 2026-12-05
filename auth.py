@@ -85,7 +85,13 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> TokenData:
 from slowapi import Limiter
 from slowapi.util import get_remote_address
 
-limiter = Limiter(key_func=get_remote_address, default_limits=["300/minute"])
+def _ip_cliente(request: Request) -> str:
+    # #73: detrás de Render el X-Forwarded-For lo puede falsificar el cliente;
+    # CF-Connecting-IP lo fija Cloudflare. Sin ese encabezado (local, tests) usa la IP directa.
+    return request.headers.get("cf-connecting-ip") or get_remote_address(request)
+
+
+limiter = Limiter(key_func=_ip_cliente, default_limits=["300/minute"])
 
 
 def register_auth_routes(app):
