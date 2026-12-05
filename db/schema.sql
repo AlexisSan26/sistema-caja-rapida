@@ -23,7 +23,7 @@ CREATE TABLE `usuarios` (
   `id_tienda` int NOT NULL,
   `username` varchar(50) NOT NULL,
   `password_hash` varchar(255) NOT NULL,
-  `rol` enum('superadmin','cajero') NOT NULL DEFAULT 'cajero',
+  `rol` enum('superadmin','cajero','dueno') NOT NULL DEFAULT 'cajero',
   `activo` tinyint DEFAULT '1',
   `token_version` int NOT NULL DEFAULT '1',
   PRIMARY KEY (`id_usuario`),
