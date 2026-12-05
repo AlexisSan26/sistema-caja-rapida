@@ -1,6 +1,6 @@
 import os
 import logging
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from dotenv import load_dotenv
@@ -65,7 +65,15 @@ app.include_router(reportes.router)
 
 # ─── Endpoints base ───────────────────────────────────────────────────────────
 @app.get("/despertar")
-async def despertar():
+async def despertar(request: Request):
+    if os.getenv("DEBUG_IP") == "1":  # #73: diagnóstico temporal, apagado por defecto
+        logging.getLogger("debug_ip").info(
+            "peer=%s xff=%s cf=%s tci=%s",
+            request.client.host if request.client else None,
+            request.headers.get("x-forwarded-for"),
+            request.headers.get("cf-connecting-ip"),
+            request.headers.get("true-client-ip"),
+        )
     return {"estado": "despierto", "mensaje": "Servidor listo para el turno"}
 
 
