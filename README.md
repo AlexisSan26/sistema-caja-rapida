@@ -145,4 +145,4 @@ Corre la suite completa antes de cada despliegue.
 
 ## Estado del proyecto
 
-El desarrollo se guía por un roadmap interno priorizado por riesgo (seguridad y datos primero, luego deuda técnica, luego features). No está incluido en este repo público.
+El desarrollo se guía por un roadmap interno priorizado por riesgo (seguridad y datos primero, luego deuda técnica, luego features). El roadmap completo está en [`roadmap.txt`](roadmap.txt).
