@@ -33,15 +33,17 @@ def test_productos_no_se_mezclan_entre_tiendas(client, dos_tiendas):
     assert "Producto exclusivo A" not in nombres_b, "¡Tienda B ve un producto de Tienda A!"
 
 
-def test_no_se_puede_editar_producto_de_otra_tienda(client, dos_tiendas):
+def test_no_se_puede_editar_producto_de_otra_tienda(client, dos_tiendas, crear_usuario):
     a, b = dos_tiendas["a"], dos_tiendas["b"]
+    # #28: con un dueño de A, para que el 403 por rol no tape una fuga entre tiendas
+    dueno_a = crear_usuario(a["id_tienda"], rol="dueno")
 
     resp = client.post("/registrar_producto", headers=b["headers"],
                        json={"nombre_producto": "Original de B", "precio_sugerido": 15})
     id_producto_b = resp.json()["id_producto"]
 
     # A intenta editar un producto que sabe que existe (adivinando el ID) pero es de B
-    client.put(f"/actualizar_producto/{id_producto_b}", headers=a["headers"], json={
+    client.put(f"/actualizar_producto/{id_producto_b}", headers=dueno_a["headers"], json={
         "nombre_producto": "HACKEADO POR A",
         "precio_sugerido": 999, "precio_costo": None,
         "stock_actual": 0, "stock_minimo": 0,

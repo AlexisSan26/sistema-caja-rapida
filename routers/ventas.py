@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Header
 from database import conectar_bd
 from auth import get_current_user
 from models import TokenData, Movimiento, ActualizacionPrecio, VentaLote
-from helpers import _log, _idem_reservar, _idem_guardar, _idem_huella
+from helpers import _log, _idem_reservar, _idem_guardar, _idem_huella, _require_dueno
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -266,6 +266,7 @@ def borrar_lote(id_lote: str, user: TokenData = Depends(get_current_user)):
 
 @router.put("/actualizar_precio")
 def actualizar_precio(datos: ActualizacionPrecio, user: TokenData = Depends(get_current_user)):
+    _require_dueno(user)  # #28: el precio de catálogo lo decide el dueño
     conexion = conectar_bd()
     cursor = None
     try:

@@ -172,7 +172,11 @@ def _editar_producto(client, caja, pid, nombre, codigo, stock, precio=10, stock_
     }
     if stock_anterior is not None:
         datos["stock_anterior"] = stock_anterior
-    return client.put(f"/actualizar_producto/{pid}", headers=caja["headers"], json=datos)
+    # #28: editar producto es solo del dueño; se edita con un dueño de la misma tienda
+    import uuid
+    from conftest import _crear_usuario
+    dueno = _crear_usuario(caja["id_tienda"], f"dueno_ed_{uuid.uuid4().hex[:8]}", "clave-de-prueba-1", "dueno")
+    return client.put(f"/actualizar_producto/{pid}", headers=dueno["headers"], json=datos)
 
 
 def _precio(client, caja, id_producto):

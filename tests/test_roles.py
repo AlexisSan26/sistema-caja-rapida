@@ -97,3 +97,67 @@ def test_dueno_si_puede_cambiar_el_limite_y_el_cajero_sigue_creando_clientes_y_e
     assert _limite_de(client, a, id_cliente) == 300
     r = client.put(f"/clientes/{id_cliente}/nombre", headers=a["headers"], json={"nombre": "Nombre corregido"})
     assert r.status_code == 200, r.text
+
+
+# ─── Grupo 3: precio desde Caja y editar producto ────────────────────────────
+def _producto_nuevo(client, caja, nombre, precio=10, stock=5):
+    r = client.post("/registrar_producto", headers=caja["headers"],
+                    json={"nombre_producto": nombre, "precio_sugerido": precio, "stock_actual": stock})
+    assert r.status_code == 200, r.text
+    return r.json()["id_producto"]
+
+
+def _producto_de(client, caja, id_producto):
+    return next(p for p in client.get("/inventario", headers=caja["headers"]).json() if p["id_producto"] == id_producto)
+
+
+def _datos_edicion(nombre, precio, stock):
+    return {"nombre_producto": nombre, "precio_sugerido": precio, "precio_costo": None,
+            "stock_actual": stock, "stock_minimo": 0, "proveedor": None,
+            "codigo_barras": None, "fecha_caducidad": None, "unidad_medida": "pieza"}
+
+
+def test_cajero_no_puede_cambiar_el_precio_desde_caja(client, dos_tiendas):
+    a = dos_tiendas["a"]
+    pid = _producto_nuevo(client, a, "Refresco roles", precio=20)
+    r = client.put("/actualizar_precio", headers=a["headers"],
+                   json={"nombre_producto": "Refresco roles", "nuevo_precio": 1})
+    assert r.status_code == 403
+    assert float(_producto_de(client, a, pid)["precio_sugerido"]) == 20
+
+
+def test_dueno_si_puede_cambiar_el_precio_desde_caja(client, dos_tiendas, crear_usuario):
+    a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")
+    pid = _producto_nuevo(client, a, "Galletas roles", precio=20)
+    r = client.put("/actualizar_precio", headers=dueno["headers"],
+                   json={"nombre_producto": "Galletas roles", "nuevo_precio": 25})
+    assert r.status_code == 200, r.text
+    assert float(_producto_de(client, a, pid)["precio_sugerido"]) == 25
+
+
+def test_cajero_no_puede_editar_un_producto(client, dos_tiendas):
+    a = dos_tiendas["a"]
+    pid = _producto_nuevo(client, a, "Jabón roles", precio=30, stock=5)
+    r = client.put(f"/actualizar_producto/{pid}", headers=a["headers"], json=_datos_edicion("Jabón roles", 1, 999))
+    assert r.status_code == 403
+    p = _producto_de(client, a, pid)
+    assert float(p["precio_sugerido"]) == 30
+    assert float(p["stock_actual"]) == 5
+
+
+def test_dueno_si_puede_editar_y_el_cajero_sigue_dando_de_alta_y_vendiendo(client, dos_tiendas, crear_usuario):
+    a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")
+    pid = _producto_nuevo(client, a, "Arroz roles", precio=30, stock=5)  # alta al vuelo sigue abierta
+    r = client.put(f"/actualizar_producto/{pid}", headers=dueno["headers"], json=_datos_edicion("Arroz roles", 35, 8))
+    assert r.status_code == 200, r.text
+    p = _producto_de(client, a, pid)
+    assert float(p["precio_sugerido"]) == 35
+    assert float(p["stock_actual"]) == 8
+    # El cajero vende al precio que sea (el precio del ticket no pasa por el catálogo)
+    r = client.post("/registrar_venta_lote", headers=a["headers"], json={
+        "id_turno": a["id_turno"], "metodo_pago": "efectivo",
+        "items": [{"producto": "Arroz roles", "cantidad": 1, "precio_unitario": 35, "id_producto": pid}]})
+    assert r.status_code == 200, r.text
+    assert float(_producto_de(client, a, pid)["stock_actual"]) == 7

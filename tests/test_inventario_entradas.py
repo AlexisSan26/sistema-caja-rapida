@@ -37,7 +37,11 @@ def _entrada(client, caja, items):
 
 
 def _editar(client, caja, id_producto, nombre, precio=10, codigo=None):
-    return client.put(f"/actualizar_producto/{id_producto}", headers=caja["headers"], json={
+    # #28: editar producto es solo del dueño; se edita con un dueño de la misma tienda
+    import uuid
+    from conftest import _crear_usuario
+    dueno = _crear_usuario(caja["id_tienda"], f"dueno_ed_{uuid.uuid4().hex[:8]}", "clave-de-prueba-1", "dueno")
+    return client.put(f"/actualizar_producto/{id_producto}", headers=dueno["headers"], json={
         "nombre_producto": nombre, "precio_sugerido": precio, "precio_costo": None,
         "stock_actual": 10, "stock_minimo": 0, "proveedor": None,
         "codigo_barras": codigo, "fecha_caducidad": None, "unidad_medida": "pieza",

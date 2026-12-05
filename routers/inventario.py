@@ -97,6 +97,7 @@ def registrar_producto(p: ProductoNuevo, user: TokenData = Depends(get_current_u
 
 @router.put("/actualizar_producto/{id_producto}")
 def actualizar_producto(id_producto: int, datos: ActualizacionProducto, user: TokenData = Depends(get_current_user)):
+    _require_dueno(user)  # #28: precio, costo y existencias los corrige el dueño
     conexion = conectar_bd()
     cursor = None
     try:

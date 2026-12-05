@@ -165,7 +165,7 @@ async function guardarEdicion() {
             })
         });
         const data = await res.json();
-        if (!res.ok) { alert("❌ Error: " + (data.detail ? JSON.stringify(data.detail) : data.mensaje)); return; }
+        if (!res.ok) { alert("❌ Error: " + (typeof data.detail === "string" ? data.detail : data.detail ? JSON.stringify(data.detail) : data.mensaje)); return; }
         alert("✅ " + data.mensaje);
         cerrarBottomSheet();
         cargarInventario();
