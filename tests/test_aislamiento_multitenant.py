@@ -55,14 +55,16 @@ def test_no_se_puede_editar_producto_de_otra_tienda(client, dos_tiendas):
     assert prod["nombre_producto"] == "Original de B", "¡Tienda A pudo modificar un producto de Tienda B!"
 
 
-def test_no_se_puede_borrar_producto_de_otra_tienda(client, dos_tiendas):
+def test_no_se_puede_borrar_producto_de_otra_tienda(client, dos_tiendas, crear_usuario):
     a, b = dos_tiendas["a"], dos_tiendas["b"]
+    # #28: con un dueño de A, para que el 403 por rol no tape una fuga entre tiendas
+    dueno_a = crear_usuario(a["id_tienda"], rol="dueno")
 
     resp = client.post("/registrar_producto", headers=b["headers"],
                        json={"nombre_producto": "No debe borrarse", "precio_sugerido": 5})
     id_producto_b = resp.json()["id_producto"]
 
-    client.delete(f"/eliminar_producto/{id_producto_b}", headers=a["headers"])
+    client.delete(f"/eliminar_producto/{id_producto_b}", headers=dueno_a["headers"])
 
     productos_b = client.get("/inventario", headers=b["headers"]).json()
     ids_b = {p["id_producto"] for p in productos_b}

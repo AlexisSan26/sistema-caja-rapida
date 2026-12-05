@@ -40,7 +40,11 @@ def _movimiento(client, caja, tipo, monto):
 
 
 def _config(client, caja, reglas=None, gastos_fijos=None):
-    r = client.put("/configuracion_tienda", headers=caja["headers"], json={
+    # #28: guardar la configuración es solo del dueño; se guarda con un dueño de la misma tienda
+    import uuid
+    from conftest import _crear_usuario
+    dueno = _crear_usuario(caja["id_tienda"], f"dueno_cfg_{uuid.uuid4().hex[:8]}", "clave-de-prueba-1", "dueno")
+    r = client.put("/configuracion_tienda", headers=dueno["headers"], json={
         "reglas": reglas or [], "gastos_fijos": gastos_fijos or [],
     })
     assert r.status_code == 200, r.text

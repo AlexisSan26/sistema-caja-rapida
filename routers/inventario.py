@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Header
 from database import conectar_bd
 from auth import get_current_user
 from models import TokenData, ProductoNuevo, ActualizacionProducto, MermaProducto
-from helpers import _log, _idem_reservar, _idem_guardar, _idem_huella
+from helpers import _log, _idem_reservar, _idem_guardar, _idem_huella, _require_dueno
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -151,6 +151,7 @@ def actualizar_producto(id_producto: int, datos: ActualizacionProducto, user: To
 
 @router.delete("/eliminar_producto/{id_producto}")
 def eliminar_producto(id_producto: int, user: TokenData = Depends(get_current_user)):
+    _require_dueno(user)  # #28: archivar un producto es decisión del dueño
     conexion = conectar_bd()
     cursor = None
     try:

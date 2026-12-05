@@ -121,10 +121,11 @@ def test_alertas_solo_incluye_stock_bajo(client, dos_tiendas):
     assert ok not in ids
 
 
-def test_eliminar_producto_lo_archiva(client, dos_tiendas):
+def test_eliminar_producto_lo_archiva(client, dos_tiendas, crear_usuario):
     a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")  # #28: archivar es solo del dueño
     pid = _producto(client, a, "Producto a archivar", "7500000003011")
-    assert client.delete(f"/eliminar_producto/{pid}", headers=a["headers"]).status_code == 200
+    assert client.delete(f"/eliminar_producto/{pid}", headers=dueno["headers"]).status_code == 200
     assert _fila(client, a, pid) is None
 
 

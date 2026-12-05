@@ -179,7 +179,11 @@ async function eliminarProductoActual() {
 
     try {
         const res = await fetch(`${API_URL}/eliminar_producto/${productoEnEdicion.id_producto}`, { method: "DELETE" });
-        if (!res.ok) { alert("❌ Error del servidor al intentar eliminar."); return; }
+        if (!res.ok) {
+            const err = await res.json().catch(() => ({}));
+            alert("❌ " + (err.detail || "Error del servidor al intentar eliminar."));
+            return;
+        }
         const data = await res.json();
         alert("✅ " + data.mensaje);
         cerrarBottomSheet();

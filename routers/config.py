@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends
 from database import conectar_bd
 from auth import get_current_user
 from models import TokenData, ConfiguracionTicket, GastoFijo
+from helpers import _require_dueno
 
 router = APIRouter()
 
@@ -30,6 +31,7 @@ def obtener_configuracion(user: TokenData = Depends(get_current_user)):
 
 @router.put("/configuracion_tienda")
 def actualizar_configuracion(config: ConfiguracionTicket, user: TokenData = Depends(get_current_user)):
+    _require_dueno(user)  # #28: las reglas del corte y los gastos fijos son decisión del dueño
     conexion = conectar_bd()
     cursor = None
     try:
