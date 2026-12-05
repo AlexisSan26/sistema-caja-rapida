@@ -97,7 +97,7 @@ uvicorn main:app --reload
 
 La API queda disponible en `http://127.0.0.1:8000`. Con `ENV=development`, `/docs` y `/openapi.json` se habilitan automáticamente; en producción quedan deshabilitados por diseño (ver `main.py`).
 
-Para el frontend, basta con abrir `index.html` con un servidor estático local (por ejemplo, la extensión Live Server de VS Code en el puerto `5500`, o `127.0.0.1:63342` de PyCharm) — esos orígenes ya están permitidos en CORS junto con el de producción. Con `ENV=development` también se permite abrirlo desde el teléfono por la IP de la red local.
+Para el frontend, basta con abrir `index.html` con un servidor estático local (por ejemplo, la extensión Live Server de VS Code en el puerto `5500`, o `127.0.0.1:63342` de PyCharm) — esos orígenes solo se permiten en CORS con `ENV=development` (en producción solo se permite el de GitHub Pages). Con `ENV=development` también se permite abrirlo desde el teléfono por la IP de la red local.
 
 ## Variables de entorno
 
@@ -109,8 +109,8 @@ Para el frontend, basta con abrir `index.html` con un servidor estático local (
 | `DB_PASSWORD` | Sí | Contraseña de la base de datos |
 | `DB_NAME` | Sí | Nombre de la base de datos |
 | `SECRET_KEY` | Sí | Clave secreta para firmar los JWT. Sin esta variable, la app no arranca (falla explícitamente en `auth.py`) |
-| `ENV` | No (default `production`) | `development` habilita `/docs`, `/redoc`, `/openapi.json` y el acceso desde la red local |
-| `ALLOWED_ORIGINS` | No (default `https://alexissan26.github.io/sistema-caja-rapida/`) | Orígenes permitidos por CORS, separados por coma. Los orígenes de desarrollo local (`localhost:5500`, `127.0.0.1:63342`, etc.) ya están agregados en código y no necesitan declararse aquí |
+| `ENV` | No (default `production`) | `development` habilita `/docs`, `/redoc`, `/openapi.json`, los orígenes `localhost` en CORS y el acceso desde la red local |
+| `ALLOWED_ORIGINS` | No (default `https://alexissan26.github.io`) | Orígenes permitidos por CORS, separados por coma. Solo el origen: sin ruta y sin `/` al final (no `.../sistema-caja-rapida/`). Los orígenes de desarrollo local (`localhost:5500`, `127.0.0.1:63342`, etc.) se agregan solos únicamente con `ENV=development` |
 
 La conexión a MySQL usa SSL obligatorio (`ssl_disabled: False`) y zona horaria fija `-06:00`, pensado para el hosting en Aiven — si se apunta a otra base, confirma que soporte SSL o ajusta `database.py`.
 
@@ -137,6 +137,7 @@ Corre la suite completa antes de cada despliegue.
 - **Backend:** Render (plan gratuito), con las variables de entorno de arriba configuradas en el dashboard del servicio.
   - Build command: `pip install -r requirements.txt`
   - Start command: `uvicorn main:app --host 0.0.0.0 --port $PORT`
+  - Rate limit (#73): detrás de Render el `X-Forwarded-For` lo puede falsificar el cliente, así que `auth.py` identifica a cada cliente por `CF-Connecting-IP` (lo fija Cloudflare; si el cliente lo manda, Cloudflare rechaza la petición). No hace falta `--proxy-headers` ni `--forwarded-allow-ips`. En local, sin ese encabezado, usa la IP directa.
 - **Cron job:** como el plan gratuito de Render duerme el servicio tras unos 15 minutos sin tráfico, un job en cron-job.org hace `GET /despertar` de las 8:00 a las 2:00 para que el backend esté despierto antes de que abra la tienda y hasta después del corte. Fuera de ese horario el servicio puede dormir; la primera petición de la mañana tarda mientras arranca.
 - **Frontend:** GitHub Pages, sirviendo `index.html` y `admin.html` desde la raíz del repo. Cada push a `main` se publica solo.
 - **Base de datos:** Aiven (MySQL), con backup automático activo y retención de 3 días.
