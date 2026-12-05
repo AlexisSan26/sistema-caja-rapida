@@ -119,13 +119,15 @@ def test_clientes_fiado_no_se_mezclan(client, dos_tiendas):
     assert "Cliente secreto de B" not in nombres_a, "¡Tienda A ve un cliente fiado de Tienda B!"
 
 
-def test_no_se_puede_borrar_cliente_de_otra_tienda(client, dos_tiendas):
+def test_no_se_puede_borrar_cliente_de_otra_tienda(client, dos_tiendas, crear_usuario):
     a, b = dos_tiendas["a"], dos_tiendas["b"]
+    # #28: con un dueño de A, para que el 403 por rol no tape una fuga entre tiendas
+    dueno_a = crear_usuario(a["id_tienda"], rol="dueno")
 
     resp = client.post("/clientes", headers=b["headers"], json={"nombre": "No debe borrarse", "telefono": None})
     id_cliente_b = resp.json()["id_cliente"]
 
-    client.delete(f"/clientes/{id_cliente_b}", headers=a["headers"])
+    client.delete(f"/clientes/{id_cliente_b}", headers=dueno_a["headers"])
 
     clientes_b = client.get("/clientes", headers=b["headers"]).json()
     ids_b = {c["id_cliente"] for c in clientes_b}

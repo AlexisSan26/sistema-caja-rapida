@@ -147,33 +147,36 @@ def test_no_se_ve_la_cuenta_de_un_cliente_ajeno(client, dos_tiendas):
     assert "error" in r.json()
 
 
-def test_no_se_puede_editar_cliente_ajeno(client, dos_tiendas):
+def test_no_se_puede_editar_cliente_ajeno(client, dos_tiendas, crear_usuario):
     a, b = dos_tiendas["a"], dos_tiendas["b"]
+    dueno_a = crear_usuario(a["id_tienda"], rol="dueno")  # #28: el límite solo lo cambia el dueño
     id_cliente_b, _ = _cliente(client, b, "Cliente de B")
 
-    r = client.put(f"/clientes/{id_cliente_b}/limite_credito", headers=a["headers"],
+    r = client.put(f"/clientes/{id_cliente_b}/limite_credito", headers=dueno_a["headers"],
                    json={"limite_credito": 1})
     assert r.status_code == 404
     r = client.put(f"/clientes/{id_cliente_b}/nombre", headers=a["headers"], json={"nombre": "HACKEADO"})
     assert r.status_code == 404
 
 
-def test_no_se_puede_eliminar_cliente_ajeno(client, dos_tiendas):
+def test_no_se_puede_eliminar_cliente_ajeno(client, dos_tiendas, crear_usuario):
     a, b = dos_tiendas["a"], dos_tiendas["b"]
+    dueno_a = crear_usuario(a["id_tienda"], rol="dueno")  # #28: con dueño, para que el 403 no tape una fuga
     id_cliente_b, _ = _cliente(client, b, "Cliente de B")
 
-    client.delete(f"/clientes/{id_cliente_b}", headers=a["headers"])
+    client.delete(f"/clientes/{id_cliente_b}", headers=dueno_a["headers"])
     ids_b = [c["id_cliente"] for c in client.get("/clientes", headers=b["headers"]).json()]
     assert id_cliente_b in ids_b
 
 
 # ─── Eliminar cliente y nombre ────────────────────────────────────────────────
-def test_cliente_con_saldo_no_se_puede_eliminar(client, dos_tiendas):
+def test_cliente_con_saldo_no_se_puede_eliminar(client, dos_tiendas, crear_usuario):
     a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")  # #28: eliminar es solo del dueño
     id_cliente, id_cuenta = _cliente(client, a)
     _fiar(client, a, id_cuenta, [_item("Pan", 50)])
 
-    r = client.delete(f"/clientes/{id_cliente}", headers=a["headers"])
+    r = client.delete(f"/clientes/{id_cliente}", headers=dueno["headers"])
     assert "error" in r.json()
     ids = [c["id_cliente"] for c in client.get("/clientes", headers=a["headers"]).json()]
     assert id_cliente in ids
@@ -196,13 +199,14 @@ def test_abono_mayor_al_saldo_se_rechaza(client, dos_tiendas):
 
 
 
-def test_cliente_con_saldo_parcial_y_varios_renglones_no_se_elimina(client, dos_tiendas):
+def test_cliente_con_saldo_parcial_y_varios_renglones_no_se_elimina(client, dos_tiendas, crear_usuario):
     a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")  # #28: eliminar es solo del dueño
     id_cliente, id_cuenta = _cliente(client, a)
     _fiar(client, a, id_cuenta, [_item("Pan", 10), _item("Leche", 10)])
     _abonar(client, a, id_cuenta, 10)  # debe $10
 
-    r = client.delete(f"/clientes/{id_cliente}", headers=a["headers"])
+    r = client.delete(f"/clientes/{id_cliente}", headers=dueno["headers"])
     assert "error" in r.json(), "Se eliminó un cliente que todavía debe $10"
 
 
@@ -245,25 +249,27 @@ def test_abonos_parciales_que_suman_exacto_el_saldo_se_aceptan(client, dos_tiend
 
 
 # ─── #90: eliminar cliente con varios renglones y abonos ──────────────────────
-def test_cliente_con_deuda_y_varios_renglones_sin_abonos_no_se_elimina(client, dos_tiendas):
+def test_cliente_con_deuda_y_varios_renglones_sin_abonos_no_se_elimina(client, dos_tiendas, crear_usuario):
     a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")  # #28: eliminar es solo del dueño
     id_cliente, id_cuenta = _cliente(client, a)
     _fiar(client, a, id_cuenta, [_item("Pan", 10), _item("Leche", 10), _item("Huevo", 10)])
 
-    r = client.delete(f"/clientes/{id_cliente}", headers=a["headers"])
+    r = client.delete(f"/clientes/{id_cliente}", headers=dueno["headers"])
 
     assert "error" in r.json()
     assert "$30.00" in r.json()["error"]
 
 
-def test_cliente_saldado_con_varios_renglones_y_abonos_si_se_elimina(client, dos_tiendas):
+def test_cliente_saldado_con_varios_renglones_y_abonos_si_se_elimina(client, dos_tiendas, crear_usuario):
     a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")  # #28: eliminar es solo del dueño
     id_cliente, id_cuenta = _cliente(client, a)
     _fiar(client, a, id_cuenta, [_item("Pan", 10), _item("Leche", 10)])
     assert _abonar(client, a, id_cuenta, 5).status_code == 200
     assert _abonar(client, a, id_cuenta, 15).status_code == 200
 
-    r = client.delete(f"/clientes/{id_cliente}", headers=a["headers"])
+    r = client.delete(f"/clientes/{id_cliente}", headers=dueno["headers"])
 
     assert r.json().get("mensaje") == "Cliente eliminado"
 

@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Header
 from database import conectar_bd
 from auth import get_current_user
 from models import TokenData, ClienteNuevo, AbonoFiado, FiadoLote, LimiteCredito, NombreCliente
-from helpers import _idem_reservar, _idem_guardar, _idem_huella
+from helpers import _idem_reservar, _idem_guardar, _idem_huella, _require_dueno
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -75,6 +75,7 @@ def crear_cliente(c: ClienteNuevo, user: TokenData = Depends(get_current_user)):
 
 @router.delete("/clientes/{id_cliente}")
 def eliminar_cliente(id_cliente: int, user: TokenData = Depends(get_current_user)):
+    _require_dueno(user)  # #28: eliminar un cliente es decisión del dueño
     conexion = conectar_bd()
     cursor = None
     try:
@@ -107,6 +108,7 @@ def eliminar_cliente(id_cliente: int, user: TokenData = Depends(get_current_user
 
 @router.put("/clientes/{id_cliente}/limite_credito")
 def editar_limite_credito(id_cliente: int, datos: LimiteCredito, user: TokenData = Depends(get_current_user)):
+    _require_dueno(user)  # #28: cuánto se le fía a un cliente lo decide el dueño
     conexion = conectar_bd()
     cursor = None
     try:
