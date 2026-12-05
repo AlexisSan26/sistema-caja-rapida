@@ -121,6 +121,7 @@ def _revertir_abono_de_lote(cursor, id_tienda: int, id_lote: str):
 
 @router.delete("/borrar_movimiento/{id_movimiento}")
 def borrar_movimiento(id_movimiento: int, user: TokenData = Depends(get_current_user)):
+    _require_dueno(user)  # #28 / #64c: cancelar movimientos es solo del dueño
     conexion = conectar_bd()
     cursor = None
     try:
@@ -193,6 +194,7 @@ def borrar_movimiento(id_movimiento: int, user: TokenData = Depends(get_current_
 
 @router.delete("/borrar_lote/{id_lote}")
 def borrar_lote(id_lote: str, user: TokenData = Depends(get_current_user)):
+    _require_dueno(user)  # #28 / #64c: cancelar tickets es solo del dueño
     conexion = conectar_bd()
     cursor = None
     try:

@@ -161,3 +161,47 @@ def test_dueno_si_puede_editar_y_el_cajero_sigue_dando_de_alta_y_vendiendo(clien
         "items": [{"producto": "Arroz roles", "cantidad": 1, "precio_unitario": 35, "id_producto": pid}]})
     assert r.status_code == 200, r.text
     assert float(_producto_de(client, a, pid)["stock_actual"]) == 7
+
+
+# ─── Grupo 4: cancelar tickets y movimientos (#64c) ──────────────────────────
+def _movs(client, caja):
+    return client.get(f"/movimientos_turno/{caja['id_turno']}", headers=caja["headers"]).json()
+
+
+def test_cajero_no_puede_cancelar_un_ticket_y_no_cambia_nada(client, dos_tiendas):
+    a = dos_tiendas["a"]
+    pid = _producto_nuevo(client, a, "Leche roles", precio=25, stock=10)
+    r = client.post("/registrar_venta_lote", headers=a["headers"], json={
+        "id_turno": a["id_turno"], "metodo_pago": "efectivo",
+        "items": [{"producto": "Leche roles", "cantidad": 2, "precio_unitario": 25, "id_producto": pid}]})
+    assert r.status_code == 200, r.text
+    r = client.delete(f"/borrar_lote/{r.json()['id_lote']}", headers=a["headers"])
+    assert r.status_code == 403
+    assert r.json()["detail"] == "Acción reservada al dueño de la tienda"
+    assert float(_producto_de(client, a, pid)["stock_actual"]) == 8  # el stock no regresa
+    assert len(_movs(client, a)) == 1                                 # la venta sigue ahí
+
+
+def test_cajero_no_puede_cancelar_un_movimiento_suelto(client, dos_tiendas):
+    a = dos_tiendas["a"]
+    r = client.post("/registrar_movimiento", headers=a["headers"], json={
+        "id_turno": a["id_turno"], "tipo_movimiento": "RETIRO",
+        "producto": "Retiro roles", "cantidad": 1, "precio_unitario": 50})
+    assert r.status_code == 200, r.text  # registrar el retiro sigue abierto al cajero
+    id_mov = _movs(client, a)[0]["id_movimiento"]
+    assert client.delete(f"/borrar_movimiento/{id_mov}", headers=a["headers"]).status_code == 403
+    assert len(_movs(client, a)) == 1
+
+
+def test_dueno_si_puede_cancelar_un_ticket_que_hizo_el_cajero(client, dos_tiendas, crear_usuario):
+    a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")
+    pid = _producto_nuevo(client, a, "Pan roles", precio=5, stock=10)
+    r = client.post("/registrar_venta_lote", headers=a["headers"], json={
+        "id_turno": a["id_turno"], "metodo_pago": "efectivo",
+        "items": [{"producto": "Pan roles", "cantidad": 3, "precio_unitario": 5, "id_producto": pid}]})
+    assert r.status_code == 200, r.text
+    r = client.delete(f"/borrar_lote/{r.json()['id_lote']}", headers=dueno["headers"])
+    assert r.status_code == 200, r.text
+    assert float(_producto_de(client, a, pid)["stock_actual"]) == 10
+    assert _movs(client, a) == []

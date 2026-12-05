@@ -195,9 +195,10 @@ def test_nombres_repetidos_no_duplican_la_deduccion(client, dos_tiendas):
     assert r["total_neto"] == pytest.approx(0)                    # y no negativo
 
 
-def test_solo_un_fondo_de_caja_por_turno(client, dos_tiendas):
+def test_solo_un_fondo_de_caja_por_turno(client, dos_tiendas, crear_usuario):
     """#104: el segundo fondo se rechaza; si se cancela el primero, se puede volver a registrar."""
     a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")  # #28: cancelar es solo del dueño
     def fondo(monto):
         return client.post("/registrar_movimiento", headers=a["headers"], json={
             "id_turno": a["id_turno"], "tipo_movimiento": "FONDO_CAJA",
@@ -210,7 +211,7 @@ def test_solo_un_fondo_de_caja_por_turno(client, dos_tiendas):
     assert resumen()["total_fondo"] == 200
 
     movs = client.get(f"/movimientos_turno/{a['id_turno']}", headers=a["headers"]).json()
-    assert client.delete(f"/borrar_movimiento/{movs[0]['id_movimiento']}", headers=a["headers"]).status_code == 200
+    assert client.delete(f"/borrar_movimiento/{movs[0]['id_movimiento']}", headers=dueno["headers"]).status_code == 200
     assert fondo(300).status_code == 200
     assert resumen()["total_fondo"] == 300
 

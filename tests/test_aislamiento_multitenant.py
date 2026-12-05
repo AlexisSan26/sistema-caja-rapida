@@ -94,8 +94,10 @@ def test_turnos_y_movimientos_no_se_mezclan(client, dos_tiendas):
     assert turno_actual_b.get("estado") == "ABIERTO", "¡El intento de corte de A afectó el turno real de B!"
 
 
-def test_no_se_puede_borrar_movimiento_de_otra_tienda(client, dos_tiendas):
+def test_no_se_puede_borrar_movimiento_de_otra_tienda(client, dos_tiendas, crear_usuario):
     a, b = dos_tiendas["a"], dos_tiendas["b"]
+    # #28: con un dueño de A, para que el 403 por rol no tape una fuga entre tiendas
+    dueno_a = crear_usuario(a["id_tienda"], rol="dueno")
 
     client.post("/registrar_movimiento", headers=b["headers"], json={
         "id_turno": b["id_turno"], "tipo_movimiento": "RETIRO",
@@ -104,7 +106,7 @@ def test_no_se_puede_borrar_movimiento_de_otra_tienda(client, dos_tiendas):
     movs_b = client.get(f"/movimientos_turno/{b['id_turno']}", headers=b["headers"]).json()
     id_mov_b = movs_b[0]["id_movimiento"]
 
-    client.delete(f"/borrar_movimiento/{id_mov_b}", headers=a["headers"])
+    client.delete(f"/borrar_movimiento/{id_mov_b}", headers=dueno_a["headers"])
 
     movs_b_despues = client.get(f"/movimientos_turno/{b['id_turno']}", headers=b["headers"]).json()
     ids_restantes = {m["id_movimiento"] for m in movs_b_despues}

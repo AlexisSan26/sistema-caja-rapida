@@ -284,8 +284,9 @@ def _cuenta_abierta(client, caja, id_cliente):
     return client.get(f"/cuenta_fiado/{id_cliente}", headers=caja["headers"]).json()
 
 
-def test_cancelar_abono_parcial_devuelve_la_deuda_y_baja_la_caja(client, dos_tiendas):
+def test_cancelar_abono_parcial_devuelve_la_deuda_y_baja_la_caja(client, dos_tiendas, crear_usuario):
     a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")  # #28: cancelar es solo del dueño
     id_cliente, id_cuenta = _cliente(client, a)
     _fiar(client, a, id_cuenta, [_item("Pan", 100)])
     antes = _ingresos_turno(client, a)
@@ -294,14 +295,15 @@ def test_cancelar_abono_parcial_devuelve_la_deuda_y_baja_la_caja(client, dos_tie
     assert r.status_code == 200, r.text
     assert _saldo(client, a, id_cliente) == pytest.approx(60)
 
-    d = client.delete(f"/borrar_lote/{r.json()['id_lote']}", headers=a["headers"])
+    d = client.delete(f"/borrar_lote/{r.json()['id_lote']}", headers=dueno["headers"])
     assert d.status_code == 200, d.text
     assert _saldo(client, a, id_cliente) == pytest.approx(100)
     assert _ingresos_turno(client, a) == pytest.approx(antes)
 
 
-def test_cancelar_abono_que_salda_reabre_la_cuenta(client, dos_tiendas):
+def test_cancelar_abono_que_salda_reabre_la_cuenta(client, dos_tiendas, crear_usuario):
     a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")  # #28: cancelar es solo del dueño
     id_cliente, id_cuenta = _cliente(client, a)
     _fiar(client, a, id_cuenta, [_item("Pan", 100)])
     antes = _ingresos_turno(client, a)
@@ -313,7 +315,7 @@ def test_cancelar_abono_que_salda_reabre_la_cuenta(client, dos_tiendas):
     # se cancela por movimiento (no por ticket), como desde el historial
     movs = client.get(f"/movimientos_turno/{a['id_turno']}", headers=a["headers"]).json()
     id_mov = next(m["id_movimiento"] for m in movs if m["id_lote"] == r.json()["id_lote"])
-    d = client.delete(f"/borrar_movimiento/{id_mov}", headers=a["headers"])
+    d = client.delete(f"/borrar_movimiento/{id_mov}", headers=dueno["headers"])
     assert d.status_code == 200, d.text
 
     cuenta = _cuenta_abierta(client, a, id_cliente)
@@ -322,8 +324,9 @@ def test_cancelar_abono_que_salda_reabre_la_cuenta(client, dos_tiendas):
     assert _ingresos_turno(client, a) == pytest.approx(antes)
 
 
-def test_cancelar_abono_con_otra_cuenta_abierta_suma_a_esa_deuda(client, dos_tiendas):
+def test_cancelar_abono_con_otra_cuenta_abierta_suma_a_esa_deuda(client, dos_tiendas, crear_usuario):
     a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")  # #28: cancelar es solo del dueño
     id_cliente, id_cuenta = _cliente(client, a)
     _fiar(client, a, id_cuenta, [_item("Pan", 100)])
     antes = _ingresos_turno(client, a)
@@ -336,7 +339,7 @@ def test_cancelar_abono_con_otra_cuenta_abierta_suma_a_esa_deuda(client, dos_tie
     assert id_cuenta_b != id_cuenta
     assert _fiar(client, a, id_cuenta_b, [_item("Leche", 30)]).status_code == 200
 
-    d = client.delete(f"/borrar_lote/{r.json()['id_lote']}", headers=a["headers"])
+    d = client.delete(f"/borrar_lote/{r.json()['id_lote']}", headers=dueno["headers"])
     assert d.status_code == 200, d.text
 
     cuenta = _cuenta_abierta(client, a, id_cliente)

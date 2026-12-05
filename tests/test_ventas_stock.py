@@ -87,45 +87,49 @@ def test_venta_en_turno_de_otra_tienda_se_rechaza(client, dos_tiendas):
 
 
 # ─── Cancelaciones ────────────────────────────────────────────────────────────
-def test_cancelar_ticket_devuelve_stock_y_quita_el_ingreso(client, dos_tiendas):
+def test_cancelar_ticket_devuelve_stock_y_quita_el_ingreso(client, dos_tiendas, crear_usuario):
     a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")  # #28: cancelar es solo del dueño
     pid = _producto(client, a, "Producto cancel", "7500000001003", stock=10)
     id_lote = _vender(client, a, [_item("Producto cancel", 10, cantidad=3, id_producto=pid)]).json()["id_lote"]
     assert _stock(client, a, pid) == pytest.approx(7)
 
-    r = client.delete(f"/borrar_lote/{id_lote}", headers=a["headers"])
+    r = client.delete(f"/borrar_lote/{id_lote}", headers=dueno["headers"])
     assert r.status_code == 200, r.text
     assert _stock(client, a, pid) == pytest.approx(10)
     assert _ingresos(client, a) == pytest.approx(0)
 
 
-def test_cancelar_movimiento_suelto_devuelve_stock(client, dos_tiendas):
+def test_cancelar_movimiento_suelto_devuelve_stock(client, dos_tiendas, crear_usuario):
     a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")  # #28: cancelar es solo del dueño
     pid = _producto(client, a, "Producto mov", "7500000001004", stock=10)
     _vender(client, a, [_item("Producto mov", 10, cantidad=2, id_producto=pid)])
     movs = client.get(f"/movimientos_turno/{a['id_turno']}", headers=a["headers"]).json()
     id_mov = next(m["id_movimiento"] for m in movs if m["tipo_movimiento"] == "VENTA")
 
-    r = client.delete(f"/borrar_movimiento/{id_mov}", headers=a["headers"])
+    r = client.delete(f"/borrar_movimiento/{id_mov}", headers=dueno["headers"])
     assert r.status_code == 200, r.text
     assert _stock(client, a, pid) == pytest.approx(10)
     assert _ingresos(client, a) == pytest.approx(0)
 
 
-def test_no_se_puede_cancelar_ticket_de_otra_tienda(client, dos_tiendas):
+def test_no_se_puede_cancelar_ticket_de_otra_tienda(client, dos_tiendas, crear_usuario):
     a, b = dos_tiendas["a"], dos_tiendas["b"]
+    dueno_b = crear_usuario(b["id_tienda"], rol="dueno")  # #28: con dueño, para que el 403 no tape una fuga
     pid = _producto(client, a, "Producto de A", "7500000001005", stock=10)
     id_lote = _vender(client, a, [_item("Producto de A", 10, cantidad=3, id_producto=pid)]).json()["id_lote"]
 
-    client.delete(f"/borrar_lote/{id_lote}", headers=b["headers"])  # B intenta cancelar el de A
+    client.delete(f"/borrar_lote/{id_lote}", headers=dueno_b["headers"])  # B intenta cancelar el de A
 
     assert _stock(client, a, pid) == pytest.approx(7)
     assert _ingresos(client, a) == pytest.approx(30)
 
 
 # ─── #89: venta sin id_producto y nombres repetidos ───────────────────────────
-def test_venta_sin_id_baja_solo_el_producto_de_menor_id(client, dos_tiendas):
+def test_venta_sin_id_baja_solo_el_producto_de_menor_id(client, dos_tiendas, crear_usuario):
     a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")  # #28: cancelar es solo del dueño
     primero = _producto(client, a, "dup89", "7500000001011", stock=10)
     segundo = _producto(client, a, "dup89", "7500000001012", stock=10)
     assert primero < segundo
@@ -134,7 +138,7 @@ def test_venta_sin_id_baja_solo_el_producto_de_menor_id(client, dos_tiendas):
     assert _stock(client, a, primero) == pytest.approx(9)
     assert _stock(client, a, segundo) == pytest.approx(10)  # el otro no se toca
 
-    client.delete(f"/borrar_lote/{id_lote}", headers=a["headers"])
+    client.delete(f"/borrar_lote/{id_lote}", headers=dueno["headers"])
     assert _stock(client, a, primero) == pytest.approx(10)
     assert _stock(client, a, segundo) == pytest.approx(10)
 
@@ -150,15 +154,16 @@ def test_venta_con_id_baja_el_producto_correcto_aunque_haya_homonimos(client, do
 
 
 # ─── Bugs conocidos (xfail) ───────────────────────────────────────────────────
-def test_no_se_puede_borrar_movimiento_de_turno_cerrado(client, dos_tiendas):
+def test_no_se_puede_borrar_movimiento_de_turno_cerrado(client, dos_tiendas, crear_usuario):
     a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")  # #28: cancelar es solo del dueño
     _vender(client, a, [_item("Venta antes del corte", 10)])
     r = client.post(f"/corte_caja/{a['id_turno']}", headers=a["headers"], json={"efectivo_declarado": 10})
     assert r.status_code == 200, r.text
     movs = client.get(f"/movimientos_turno/{a['id_turno']}", headers=a["headers"]).json()
     id_mov = movs[0]["id_movimiento"]
 
-    r = client.delete(f"/borrar_movimiento/{id_mov}", headers=a["headers"])
+    r = client.delete(f"/borrar_movimiento/{id_mov}", headers=dueno["headers"])
     assert r.status_code >= 400, "Se permitió borrar un movimiento de un turno CERRADO"
 
 
