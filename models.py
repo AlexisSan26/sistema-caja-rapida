@@ -3,7 +3,7 @@ from pydantic import BaseModel, Field
 from enum import Enum
 
 MetodoPago = Literal["efectivo", "tarjeta", "transferencia"]
-Rol = Literal["superadmin", "cajero"]
+Rol = Literal["superadmin", "dueno", "cajero"]
 EstadoPago = Literal["AL_DIA", "ATRASADO"]
 
 

@@ -213,3 +213,45 @@ def test_crear_usuario_en_tienda_inexistente_da_404(client, superadmin):
                     json={"username": "sin_tienda_96", "password": "123456",
                           "id_tienda": 99999999, "rol": "cajero"})
     assert r.status_code == 404
+
+
+# ─── Rol «dueno» (#28, paso 2: el rol existe pero todavía no restringe nada) ──
+def test_superadmin_crea_usuario_dueno_y_su_login_devuelve_el_rol(client, superadmin, tienda_nueva):
+    r = client.post("/admin/usuarios", headers=superadmin["headers"], json={
+        "username": f"dueno_{tienda_nueva}", "password": "clave-123456", "id_tienda": tienda_nueva, "rol": "dueno"})
+    assert r.status_code == 200, r.text
+    login = client.post("/login", json={"username": f"dueno_{tienda_nueva}", "password": "clave-123456"})
+    assert login.status_code == 200, login.text
+    assert login.json()["rol"] == "dueno"
+
+
+def test_superadmin_puede_promover_un_cajero_a_dueno(client, superadmin, tienda_nueva, crear_usuario):
+    u = crear_usuario(tienda_nueva)
+    r = client.put(f"/admin/usuarios/{u['id_usuario']}/editar", headers=superadmin["headers"],
+                   json={"id_tienda": tienda_nueva, "rol": "dueno"})
+    assert r.status_code == 200, r.text
+    assert _sql_uno("SELECT rol FROM usuarios WHERE id_usuario = %s", (u["id_usuario"],))[0] == "dueno"
+
+
+def test_rol_inexistente_se_rechaza(client, superadmin, tienda_nueva):
+    r = client.post("/admin/usuarios", headers=superadmin["headers"], json={
+        "username": f"gerente_{tienda_nueva}", "password": "clave-123456", "id_tienda": tienda_nueva, "rol": "gerente"})
+    assert r.status_code == 422
+
+
+def test_un_dueno_no_entra_a_ningun_endpoint_admin(client, tienda_nueva, crear_usuario):
+    d = crear_usuario(tienda_nueva, rol="dueno")
+    for metodo, ruta, cuerpo in ENDPOINTS_ADMIN:
+        r = client.request(metodo, ruta, headers=d["headers"], json=cuerpo)
+        assert r.status_code == 403, f"{metodo} {ruta} respondió {r.status_code}"
+
+
+def test_require_dueno_deja_pasar_a_dueno_y_superadmin_y_frena_al_cajero(client):
+    from fastapi import HTTPException
+    from helpers import _require_dueno
+    from models import TokenData
+    for rol in ("dueno", "superadmin"):
+        _require_dueno(TokenData(id_tienda=1, id_usuario=1, rol=rol))
+    with pytest.raises(HTTPException) as e:
+        _require_dueno(TokenData(id_tienda=1, id_usuario=1, rol="cajero"))
+    assert e.value.status_code == 403

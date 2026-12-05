@@ -222,3 +222,10 @@ def _require_superadmin(user):
     from fastapi import HTTPException
     if user.rol != "superadmin":
         raise HTTPException(status_code=403, detail="Acceso restringido al superadmin")
+
+
+def _require_dueno(user):
+    """#28: lanza 403 si el usuario no es dueño de la tienda (el superadmin también pasa)."""
+    from fastapi import HTTPException
+    if user.rol not in ("dueno", "superadmin"):
+        raise HTTPException(status_code=403, detail="Acción reservada al dueño de la tienda")
