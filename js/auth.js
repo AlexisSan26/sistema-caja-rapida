@@ -24,6 +24,19 @@ async function loginSaaS() {
     }
 }
 
+// #42: el rol viaja en el token. Aquí solo decide qué botones se ven; el servidor lo vuelve a verificar en cada petición.
+function rolDelToken() {
+    try {
+        const payload = localStorage.getItem('saas_token').split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+        return JSON.parse(atob(payload)).rol || null;
+    } catch (e) { return null; }
+}
+
+function aplicarPermisosPorRol() {
+    document.body.classList.toggle('es-cajero', rolDelToken() === 'cajero');
+}
+aplicarPermisosPorRol();
+
 function logoutSaaS() {
     localStorage.removeItem('saas_token');
     document.getElementById('modal-login-saas').style.display = 'flex';

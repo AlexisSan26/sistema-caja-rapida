@@ -169,7 +169,7 @@
                     <label id="label-monto" class="fw-bold">Precio ($):</label>
                     <div class="input-group">
                         <input type="number" id="precio" class="form-control form-control-lg" placeholder="0.00" onkeydown="manejarEnterCampo(event)">
-                        <button class="btn btn-warning fw-bold" type="button" id="btn-actualizar-precio" onclick="actualizarPrecioMaestro()" title="Guardar precio">🔄</button>
+                        <button class="btn btn-warning fw-bold solo-dueno" type="button" id="btn-actualizar-precio" onclick="actualizarPrecioMaestro()" title="Guardar precio">🔄</button>
                     </div>
                 </div>
             </div>
@@ -316,7 +316,7 @@
         <div class="card-body">
             <p class="text-muted" style="font-size:.88rem;">Crea grupos para desglosar ciertos productos en tu resumen. Solo se descuentan los productos que selecciones en cada grupo. Si agregas un producto nuevo, selecciónalo aquí.</p>
             <div id="contenedor-reglas-config"></div>
-            <button class="btn btn-outline-primary w-100 fw-bold" onclick="agregarFilaReglaConfig()">➕ Agregar grupo</button>
+            <button class="btn btn-outline-primary w-100 fw-bold solo-dueno" onclick="agregarFilaReglaConfig()">➕ Agregar grupo</button>
         </div>
     </div>
 
@@ -327,11 +327,12 @@
         <div class="card-body">
             <p class="text-muted" style="font-size:.88rem;">Monto que se resta cada corte sin depender de ventas (ej. Luz: 100).</p>
             <div id="contenedor-gastos-config"></div>
-            <button class="btn btn-outline-primary w-100 fw-bold" onclick="agregarFilaGastoFijoConfig()">➕ Agregar gasto fijo</button>
+            <button class="btn btn-outline-primary w-100 fw-bold solo-dueno" onclick="agregarFilaGastoFijoConfig()">➕ Agregar gasto fijo</button>
         </div>
     </div>
 
-    <button class="btn btn-success w-100 btn-lg shadow" onclick="guardarConfiguracionTicket()">💾 Guardar</button>
+    <p class="solo-cajero text-center text-muted fw-bold" style="grid-column:1 / -1;">🔒 Solo el dueño puede guardar cambios en esta pantalla.</p>
+    <button class="btn btn-success w-100 btn-lg shadow solo-dueno" onclick="guardarConfiguracionTicket()">💾 Guardar</button>
 </div>
 </div>
 
@@ -560,7 +561,7 @@
     <h6 id="bs-mov-titulo" class="fw-bold mb-3 text-center"></h6>
     <div class="d-grid gap-2">
         <button id="bs-mov-btn-reimprimir" class="btn btn-outline-primary btn-lg" onclick="reimprimirDesdeMenu()">🖨️ Reimprimir</button>
-        <button id="bs-mov-btn-borrar" class="btn btn-outline-danger btn-lg" onclick="borrarDesdeMenu()">🗑️ Borrar</button>
+        <button id="bs-mov-btn-borrar" class="btn btn-outline-danger btn-lg solo-dueno" onclick="borrarDesdeMenu()">🗑️ Borrar</button>
         <button class="btn btn-outline-secondary" onclick="cerrarMenuMovimiento()">Cancelar</button>
     </div>
 </div>
@@ -579,9 +580,9 @@
             <div class="col-6"><div class="campo-lectura"><div class="etiqueta">Código de barras</div><div class="valor" id="sheet-codigo"></div></div></div>
             <div class="col-6"><div class="campo-lectura"><div class="etiqueta">Caducidad</div><div class="valor" id="sheet-caducidad"></div></div></div>
         </div>
-        <button class="btn btn-primary w-100 btn-lg mt-2" onclick="activarModoEdicion()">✏️ Editar</button>
+        <button class="btn btn-primary w-100 btn-lg mt-2 solo-dueno" onclick="activarModoEdicion()">✏️ Editar</button>
         <button class="btn btn-warning w-100 btn-lg mt-2 fw-bold" onclick="abrirMerma()">⚠️ Registrar Merma</button>
-        <button class="btn btn-danger w-100 btn-lg mt-2 fw-bold" onclick="eliminarProductoActual()">🗑️ Eliminar Producto</button>
+        <button class="btn btn-danger w-100 btn-lg mt-2 fw-bold solo-dueno" onclick="eliminarProductoActual()">🗑️ Eliminar Producto</button>
         <button class="btn btn-outline-secondary w-100 mt-2" onclick="cerrarBottomSheet()">Cerrar</button>
     </div>
     <div id="sheet-edicion" style="display:none;">

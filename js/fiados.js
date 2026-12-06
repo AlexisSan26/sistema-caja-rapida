@@ -20,8 +20,8 @@ async function cargarClientes() {
                     </div>
                     <div class="${colorSaldo} me-2">${textoSaldo}</div>
                     <button class="btn btn-sm btn-outline-secondary py-0 px-2 me-1" data-id="${c.id_cliente}" data-nombre="${esc(c.nombre)}" onclick="editarNombreClienteBtn(this)" title="Editar nombre">🏷️</button>
-                    <button class="btn btn-sm btn-outline-secondary py-0 px-2 me-1" data-id="${c.id_cliente}" data-nombre="${esc(c.nombre)}" data-limite="${c.limite_credito === null ? '' : esc(c.limite_credito)}" onclick="editarLimiteClienteBtn(this)" title="Editar límite de crédito">✏️</button>
-                    <button class="btn btn-sm btn-outline-danger py-0 px-2" data-id="${c.id_cliente}" data-nombre="${esc(c.nombre)}" onclick="eliminarClienteBtn(this)">🗑️</button>
+                    <button class="btn btn-sm btn-outline-secondary py-0 px-2 me-1 solo-dueno" data-id="${c.id_cliente}" data-nombre="${esc(c.nombre)}" data-limite="${c.limite_credito === null ? '' : esc(c.limite_credito)}" onclick="editarLimiteClienteBtn(this)" title="Editar límite de crédito">✏️</button>
+                    <button class="btn btn-sm btn-outline-danger py-0 px-2 solo-dueno" data-id="${c.id_cliente}" data-nombre="${esc(c.nombre)}" onclick="eliminarClienteBtn(this)">🗑️</button>
                 </div>
             </div>`;
         }).join("");

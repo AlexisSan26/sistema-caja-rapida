@@ -210,3 +210,8 @@
     #pantalla-config > .container > h4 { margin-top:1rem !important; }
     #pantalla-config > .container > button { justify-self:center; max-width:420px; }
 }
+
+/* #42: lo que solo ve el dueño. js/auth.js pone body.es-cajero según el rol del token */
+.solo-cajero { display:none; }
+body.es-cajero .solo-dueno { display:none !important; }
+body.es-cajero .solo-cajero { display:block; }
