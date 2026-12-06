@@ -10,6 +10,7 @@ router = APIRouter()
 
 @router.get("/configuracion_tienda")
 def obtener_configuracion(user: TokenData = Depends(get_current_user)):
+    _require_dueno(user)  # #28 / 6a: gastos fijos y reglas del corte son solo del dueño
     conexion = conectar_bd()
     cursor = None
     try:

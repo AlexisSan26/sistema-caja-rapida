@@ -4,7 +4,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from database import conectar_bd
 from auth import get_current_user
 from models import TokenData
-from helpers import _calcular_resumen
+from helpers import _calcular_resumen, _require_dueno
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -98,6 +98,7 @@ def hacer_corte(
 
 @router.get("/historial_turnos")
 def historial_turnos(user: TokenData = Depends(get_current_user)):
+    _require_dueno(user)  # #28 / 6a: los cortes pasados son solo del dueño
     conexion = conectar_bd()
     cursor = None
     try:

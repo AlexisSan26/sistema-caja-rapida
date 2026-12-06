@@ -6,6 +6,7 @@ async function cargarConfiguracionTicket() {
     try { const r = await fetch(`${API_URL}/inventario`); todosLosProductos = await r.json(); } catch (_) {}
     try {
         const res = await fetch(`${API_URL}/configuracion_tienda`);
+        if (!res.ok) throw new Error("Sin acceso a la configuración");
         const data = await res.json();
         reglasConfig = data.reglas || [];
         gastosFijosConfig = data.gastos_fijos || [];

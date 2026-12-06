@@ -138,12 +138,13 @@ def test_no_se_puede_borrar_cliente_de_otra_tienda(client, dos_tiendas, crear_us
     assert id_cliente_b in ids_b, "¡Tienda A pudo borrar un cliente de Tienda B!"
 
 
-def test_historial_turnos_no_se_mezcla(client, dos_tiendas):
+def test_historial_turnos_no_se_mezcla(client, dos_tiendas, crear_usuario):
     a, b = dos_tiendas["a"], dos_tiendas["b"]
+    dueno_a = crear_usuario(a["id_tienda"], rol="dueno")  # #28 / 6a: el historial es solo del dueño
 
     # Cerramos el turno de B para que aparezca en su historial
     client.post(f"/corte_caja/{b['id_turno']}", headers=b["headers"])
 
-    historial_a = client.get("/historial_turnos", headers=a["headers"]).json()
+    historial_a = client.get("/historial_turnos", headers=dueno_a["headers"]).json()
     ids_a = {t["id_turno"] for t in historial_a}
     assert b["id_turno"] not in ids_a, "¡El historial de Tienda A incluye un turno de Tienda B!"

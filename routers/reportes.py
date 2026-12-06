@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, Query
 from database import conectar_bd
 from auth import get_current_user
 from models import TokenData
+from helpers import _require_dueno
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -11,6 +12,7 @@ router = APIRouter()
 
 @router.get("/reporte_productos")
 def reporte_productos(dias: int = Query(7, ge=1, le=9999), user: TokenData = Depends(get_current_user)):
+    _require_dueno(user)  # #28 / 6a: los reportes de ventas son solo del dueño
     conexion = conectar_bd()
     cursor = None
     try:
@@ -43,6 +45,7 @@ def reporte_productos(dias: int = Query(7, ge=1, le=9999), user: TokenData = Dep
 
 @router.get("/resumen_dashboard_turno/{id_turno}")
 def resumen_dashboard_turno(id_turno: int, user: TokenData = Depends(get_current_user)):
+    _require_dueno(user)  # #28 / 6a: el resumen del día es solo del dueño
     conexion = conectar_bd()
     cursor = None
     try:

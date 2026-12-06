@@ -78,15 +78,15 @@ def test_producto_con_precio_o_stock_negativo_se_rechaza(client, dos_tiendas):
 
 
 
-def test_reporte_productos_rechaza_dias_fuera_de_rango(client, dos_tiendas):
-    a = dos_tiendas["a"]
+def test_reporte_productos_rechaza_dias_fuera_de_rango(client, dos_tiendas, crear_usuario):
+    dueno = crear_usuario(dos_tiendas["a"]["id_tienda"], rol="dueno")  # #28 / 6a: los reportes son solo del dueño
     for dias in (0, -5, 10000):
-        r = client.get(f"/reporte_productos?dias={dias}", headers=a["headers"])
+        r = client.get(f"/reporte_productos?dias={dias}", headers=dueno["headers"])
         assert r.status_code == 422
 
 
-def test_reporte_productos_acepta_los_valores_del_selector(client, dos_tiendas):
-    a = dos_tiendas["a"]
+def test_reporte_productos_acepta_los_valores_del_selector(client, dos_tiendas, crear_usuario):
+    dueno = crear_usuario(dos_tiendas["a"]["id_tienda"], rol="dueno")  # #28 / 6a: los reportes son solo del dueño
     for dias in (7, 30, 9999):
-        r = client.get(f"/reporte_productos?dias={dias}", headers=a["headers"])
+        r = client.get(f"/reporte_productos?dias={dias}", headers=dueno["headers"])
         assert r.status_code == 200

@@ -8,23 +8,23 @@ Cada grupo de endpoints «solo dueño» agrega aquí sus tests: el cajero recibe
 
 
 # ─── Grupo 1: configuración del corte y archivar producto ────────────────────
-def test_cajero_no_puede_guardar_la_configuracion_del_corte(client, dos_tiendas):
+def test_cajero_no_puede_guardar_la_configuracion_del_corte(client, dos_tiendas, crear_usuario):
     a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")  # 6a: leer la configuración también es solo del dueño
     r = client.put("/configuracion_tienda", headers=a["headers"], json={
         "reglas": [{"nombre": "Cigarros", "claves": "cigarro", "ids_productos": []}], "gastos_fijos": []})
     assert r.status_code == 403
     assert r.json()["detail"] == "Acción reservada al dueño de la tienda"
-    assert client.get("/configuracion_tienda", headers=a["headers"]).json()["reglas"] == []
+    assert client.get("/configuracion_tienda", headers=dueno["headers"]).json()["reglas"] == []
 
 
-def test_dueno_si_puede_guardar_la_configuracion_y_el_cajero_la_sigue_leyendo(client, dos_tiendas, crear_usuario):
+def test_dueno_si_puede_guardar_y_leer_la_configuracion(client, dos_tiendas, crear_usuario):
     a = dos_tiendas["a"]
     dueno = crear_usuario(a["id_tienda"], rol="dueno")
     r = client.put("/configuracion_tienda", headers=dueno["headers"], json={
         "reglas": [], "gastos_fijos": [{"nombre": "Renta", "monto": 10}]})
     assert r.status_code == 200, r.text
-    # La pantalla Configuración y el corte la leen con la cuenta del cajero
-    r = client.get("/configuracion_tienda", headers=a["headers"])
+    r = client.get("/configuracion_tienda", headers=dueno["headers"])
     assert r.status_code == 200, r.text
     assert r.json()["gastos_fijos"][0]["nombre"] == "Renta"
 
@@ -205,3 +205,48 @@ def test_dueno_si_puede_cancelar_un_ticket_que_hizo_el_cajero(client, dos_tienda
     assert r.status_code == 200, r.text
     assert float(_producto_de(client, a, pid)["stock_actual"]) == 10
     assert _movs(client, a) == []
+
+
+# ─── 6a: lectura sensible solo del dueño (Configuración, Reportes, Historial) ─
+def test_cajero_no_puede_leer_la_configuracion_y_el_dueno_si(client, dos_tiendas, crear_usuario):
+    a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")
+    r = client.get("/configuracion_tienda", headers=a["headers"])
+    assert r.status_code == 403
+    assert r.json()["detail"] == "Acción reservada al dueño de la tienda"
+    r = client.get("/configuracion_tienda", headers=dueno["headers"])
+    assert r.status_code == 200, r.text
+    assert r.json() == {"reglas": [], "gastos_fijos": []}
+
+
+def test_cajero_no_puede_ver_los_reportes_y_el_dueno_si(client, dos_tiendas, crear_usuario):
+    a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")
+    assert client.get("/reporte_productos?dias=7", headers=a["headers"]).status_code == 403
+    assert client.get(f"/resumen_dashboard_turno/{a['id_turno']}", headers=a["headers"]).status_code == 403
+    assert client.get("/reporte_productos?dias=7", headers=dueno["headers"]).status_code == 200
+    r = client.get(f"/resumen_dashboard_turno/{a['id_turno']}", headers=dueno["headers"])
+    assert r.status_code == 200, r.text
+
+
+def test_cajero_no_puede_ver_el_historial_de_turnos_y_el_dueno_si(client, dos_tiendas, crear_usuario):
+    a = dos_tiendas["a"]
+    dueno = crear_usuario(a["id_tienda"], rol="dueno")
+    # El cajero sigue cerrando su turno (el corte sigue abierto para él)
+    assert client.post(f"/corte_caja/{a['id_turno']}", headers=a["headers"], json={}).status_code == 200
+    assert client.get("/historial_turnos", headers=a["headers"]).status_code == 403
+    r = client.get("/historial_turnos", headers=dueno["headers"])
+    assert r.status_code == 200, r.text
+    assert a["id_turno"] in {t["id_turno"] for t in r.json()}
+
+
+def test_el_dashboard_de_otra_tienda_no_se_filtra_al_dueno(client, dos_tiendas, crear_usuario):
+    a, b = dos_tiendas["a"], dos_tiendas["b"]
+    dueno_a = crear_usuario(a["id_tienda"], rol="dueno")
+    r = client.post("/registrar_venta_lote", headers=b["headers"], json={
+        "id_turno": b["id_turno"], "metodo_pago": "efectivo",
+        "items": [{"producto": "Venta de B", "cantidad": 1, "precio_unitario": 99}]})
+    assert r.status_code == 200, r.text
+    d = client.get(f"/resumen_dashboard_turno/{b['id_turno']}", headers=dueno_a["headers"])
+    assert d.status_code == 200, d.text
+    assert d.json()["venta_total"] == 0  # pide el turno de B con credencial de A: no ve nada de B
