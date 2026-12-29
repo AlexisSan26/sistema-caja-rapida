@@ -212,20 +212,22 @@ CREATE TABLE IF NOT EXISTS apartados (
   id_tienda int NOT NULL,
   nombre varchar(100) NOT NULL,
   fecha_inicio date NOT NULL,
+  fecha_cierre date DEFAULT NULL,
   saldo_inicial decimal(14,2) NOT NULL DEFAULT 0,
   PRIMARY KEY (id),
   UNIQUE KEY uk_apartado_tienda (id_tienda, id),
+  CONSTRAINT chk_ap_fechas CHECK (fecha_cierre IS NULL OR fecha_cierre >= fecha_inicio),
   CONSTRAINT fk_apartado_tienda FOREIGN KEY (id_tienda) REFERENCES tiendas (id_tienda) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
--- Una fila por producto. SET permite que se venda y se compre en el mismo apartado.
+-- Una fila por producto y periodo. SET permite que se venda y se compre en el mismo apartado.
 CREATE TABLE IF NOT EXISTS apartado_productos (
   id_tienda int NOT NULL,
   id_apartado int NOT NULL,
   id_producto int NOT NULL,
   grupo varchar(80) NOT NULL,
   papel set('venta','compra') NOT NULL,
-  PRIMARY KEY (id_tienda, id_producto),
+  PRIMARY KEY (id_tienda, id_producto, id_apartado),
   KEY idx_ap_productos (id_tienda, id_apartado),
   CONSTRAINT chk_ap_papel CHECK (papel <> ''),
   CONSTRAINT fk_ap_productos_apartado FOREIGN KEY (id_tienda, id_apartado) REFERENCES apartados (id_tienda, id) ON DELETE CASCADE,
@@ -244,6 +246,36 @@ CREATE TABLE IF NOT EXISTS apartado_ajustes (
   KEY idx_ap_ajustes (id_tienda, id_apartado, fecha),
   CONSTRAINT chk_ap_monto CHECK (monto > 0),
   CONSTRAINT fk_ap_ajustes_apartado FOREIGN KEY (id_tienda, id_apartado) REFERENCES apartados (id_tienda, id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Una partida por producto fiado. Una deuda trasladada al cancelar un abono
+-- puede contener varios productos bajo un único renglón visible al cliente.
+CREATE TABLE fiado_partidas (
+  id_partida bigint NOT NULL AUTO_INCREMENT,
+  id_tienda int NOT NULL,
+  id_detalle int NOT NULL,
+  id_producto int DEFAULT NULL,
+  importe decimal(16,5) NOT NULL,
+  PRIMARY KEY (id_partida),
+  KEY idx_fp_detalle (id_tienda, id_detalle),
+  KEY idx_fp_producto (id_tienda, id_producto),
+  CONSTRAINT fk_fp_detalle FOREIGN KEY (id_detalle) REFERENCES detalle_fiado (id_detalle) ON DELETE CASCADE,
+  CONSTRAINT fk_fp_tienda FOREIGN KEY (id_tienda) REFERENCES tiendas (id_tienda) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+-- Incluye la parte general y los pagos digitales para no cobrar dos veces
+-- la misma deuda. Los abonos previos al cambio solo consumen saldo pendiente.
+CREATE TABLE abono_partidas (
+  id_tienda int NOT NULL,
+  id_abono int NOT NULL,
+  id_partida bigint NOT NULL,
+  monto decimal(10,2) NOT NULL,
+  anterior tinyint(1) NOT NULL DEFAULT 0,
+  PRIMARY KEY (id_tienda, id_abono, id_partida),
+  KEY idx_abp_partida (id_tienda, id_partida),
+  CONSTRAINT chk_abp_monto CHECK (monto > 0),
+  CONSTRAINT fk_abp_abono FOREIGN KEY (id_abono) REFERENCES abonos (id_abono) ON DELETE CASCADE,
+  CONSTRAINT fk_abp_partida FOREIGN KEY (id_partida) REFERENCES fiado_partidas (id_partida) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 -- v_alertas
