@@ -1,3 +1,5 @@
+from datetime import date
+from decimal import Decimal
 from typing import List, Literal
 from pydantic import BaseModel, Field
 from enum import Enum
@@ -200,3 +202,15 @@ class SuscripcionTienda(BaseModel):
     dia_corte: int
     monto_mensual: float
     estado_pago: EstadoPago
+
+
+class ApartadoNuevo(BaseModel):
+    nombre: str = Field(min_length=1, max_length=100, pattern=r"\S")
+    fecha_inicio: date = Field(ge=date(1000, 1, 1))
+    saldo_inicial: Decimal = Field(default=Decimal(0), max_digits=14, decimal_places=2)
+
+
+class ProductoApartado(BaseModel):
+    id_producto: int = Field(gt=0)
+    grupo: str = Field(min_length=1, max_length=80, pattern=r"\S")
+    papeles: set[Literal["venta", "compra"]] = Field(min_length=1)
