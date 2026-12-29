@@ -32,7 +32,7 @@ def _cursor(user):
 
 def _apartado(cursor, tienda, apartado, bloquear=False):
     cursor.execute("""
-        SELECT id, fecha_inicio, saldo_inicial, CURDATE() AS hoy
+        SELECT id, fecha_inicio, fecha_cierre, saldo_inicial, CURDATE() AS hoy
         FROM apartados WHERE id_tienda = %s AND id = %s
     """ + (" FOR UPDATE" if bloquear else ""), (tienda, apartado))
     fila = cursor.fetchone()
@@ -41,13 +41,46 @@ def _apartado(cursor, tienda, apartado, bloquear=False):
     return fila
 
 
+def _validar_fechas(inicio, cierre, hoy):
+    if inicio > hoy:
+        raise HTTPException(422, "La fecha de inicio no puede ser futura")
+    if cierre and cierre < inicio:
+        raise HTTPException(422, "El cierre no puede ser anterior al inicio")
+
+
+def _bloquear_periodos(cursor, tienda):
+    # Misma secuencia de bloqueos en edición y asignación. La otra operación
+    # debe terminar antes de comprobar si existen periodos en conflicto.
+    cursor.execute("SELECT id FROM apartados WHERE id_tienda = %s ORDER BY id FOR UPDATE", (tienda,))
+    cursor.fetchall()
+
+
+def _validar_cruce(cursor, tienda, apartado, inicio, cierre, ids):
+    if not ids:
+        return
+    marcas = ",".join(["%s"] * len(ids))
+    cursor.execute(f"""
+        SELECT 1 FROM apartado_productos ap
+        JOIN apartados a ON a.id_tienda = ap.id_tienda AND a.id = ap.id_apartado
+        WHERE ap.id_tienda = %s AND ap.id_apartado <> %s AND ap.id_producto IN ({marcas})
+          AND a.fecha_inicio <= %s AND (a.fecha_cierre IS NULL OR a.fecha_cierre >= %s)
+        LIMIT 1 FOR UPDATE
+    """, [tienda, apartado, *ids, cierre or date.max, inicio])
+    if cursor.fetchone():
+        raise HTTPException(409, "Un producto ya está en otro apartado con fechas que se cruzan")
+
+
+def _ultimo_dia(apartado):
+    return min(apartado["hoy"], apartado["fecha_cierre"] or date.max)
+
+
 @router.get("")
 def listar_apartados(user: TokenData = Depends(get_current_user)):
     with _cursor(user) as cursor:
         cursor.execute("SELECT CURDATE() AS hoy")
         hoy = cursor.fetchone()["hoy"]
         cursor.execute("""
-            SELECT id, nombre, fecha_inicio, saldo_inicial FROM apartados
+            SELECT id, nombre, fecha_inicio, fecha_cierre, saldo_inicial FROM apartados
             WHERE id_tienda = %s ORDER BY nombre, id
         """, (user.id_tienda,))
         return {"hoy": hoy, "apartados": cursor.fetchall()}
@@ -62,12 +95,11 @@ def crear_apartado(datos: ApartadoNuevo, user: TokenData = Depends(get_current_u
         if previa is not None:
             return previa
         cursor.execute("SELECT CURDATE() AS hoy")
-        if datos.fecha_inicio > cursor.fetchone()["hoy"]:
-            raise HTTPException(422, "La fecha de inicio no puede ser futura")
+        _validar_fechas(datos.fecha_inicio, datos.fecha_cierre, cursor.fetchone()["hoy"])
         cursor.execute("""
-            INSERT INTO apartados (id_tienda, nombre, fecha_inicio, saldo_inicial)
-            VALUES (%s, %s, %s, %s)
-        """, (user.id_tienda, datos.nombre.strip(), datos.fecha_inicio, datos.saldo_inicial))
+            INSERT INTO apartados (id_tienda, nombre, fecha_inicio, fecha_cierre, saldo_inicial)
+            VALUES (%s, %s, %s, %s, %s)
+        """, (user.id_tienda, datos.nombre.strip(), datos.fecha_inicio, datos.fecha_cierre, datos.saldo_inicial))
         respuesta = {"id": cursor.lastrowid}
         _idem_guardar(cursor, user.id_tienda, idempotency_key, respuesta, huella)
         return respuesta
@@ -101,18 +133,24 @@ def editar_apartado(request: Request, id_apartado: int, datos: ApartadoNuevo,
                     user: TokenData = Depends(get_current_user),
                     idempotency_key: str | None = Header(default=None, min_length=1, max_length=64)):
     with _cursor(user) as cursor:
-        huella = _idem_huella({"id": id_apartado, "usuario": user.id_usuario, **datos.model_dump()})
+        huella = _idem_huella({"id": id_apartado, "usuario": user.id_usuario, **datos.model_dump(exclude_unset=True)})
         previa = _idem_reservar(cursor, user.id_tienda, idempotency_key, "editar_apartado", huella)
         _confirmar_superadmin(cursor, password_superadmin)
         if previa is not None:
             return previa
+        _bloquear_periodos(cursor, user.id_tienda)
         apartado = _apartado(cursor, user.id_tienda, id_apartado, bloquear=True)
-        if datos.fecha_inicio > apartado["hoy"]:
-            raise HTTPException(422, "La fecha de inicio no puede ser futura")
+        cierre = datos.fecha_cierre if "fecha_cierre" in datos.model_fields_set else apartado["fecha_cierre"]
+        _validar_fechas(datos.fecha_inicio, cierre, apartado["hoy"])
         cursor.execute("""
-            UPDATE apartados SET nombre = %s, fecha_inicio = %s, saldo_inicial = %s
+            SELECT id_producto FROM apartado_productos WHERE id_tienda = %s AND id_apartado = %s FOR UPDATE
+        """, (user.id_tienda, id_apartado))
+        _validar_cruce(cursor, user.id_tienda, id_apartado, datos.fecha_inicio, cierre,
+                       [p["id_producto"] for p in cursor.fetchall()])
+        cursor.execute("""
+            UPDATE apartados SET nombre = %s, fecha_inicio = %s, fecha_cierre = %s, saldo_inicial = %s
             WHERE id_tienda = %s AND id = %s
-        """, (datos.nombre.strip(), datos.fecha_inicio, datos.saldo_inicial, user.id_tienda, id_apartado))
+        """, (datos.nombre.strip(), datos.fecha_inicio, cierre, datos.saldo_inicial, user.id_tienda, id_apartado))
         respuesta = {"id": id_apartado}
         _idem_guardar(cursor, user.id_tienda, idempotency_key, respuesta, huella)
         return respuesta
@@ -141,17 +179,23 @@ def eliminar_apartado(request: Request, id_apartado: int,
 @router.get("/{id_apartado}/productos")
 def productos_apartado(id_apartado: int, user: TokenData = Depends(get_current_user)):
     with _cursor(user) as cursor:
-        _apartado(cursor, user.id_tienda, id_apartado)
+        periodo = _apartado(cursor, user.id_tienda, id_apartado)
         cursor.execute("""
             SELECT p.id_producto, p.nombre_producto, p.codigo_barras, ap.grupo,
                    CAST(ap.papel AS CHAR) AS papel
             FROM productos p
             LEFT JOIN apartado_productos ap
-              ON ap.id_tienda = p.id_tienda AND ap.id_producto = p.id_producto
-            WHERE p.id_tienda = %s
-              AND ((p.activo = 1 AND ap.id_apartado IS NULL) OR ap.id_apartado = %s)
+              ON ap.id_tienda = p.id_tienda AND ap.id_producto = p.id_producto AND ap.id_apartado = %s
+            WHERE p.id_tienda = %s AND (p.activo = 1 OR ap.id_apartado IS NOT NULL)
+              AND NOT EXISTS (
+                  SELECT 1 FROM apartado_productos otro
+                  JOIN apartados a ON a.id_tienda = otro.id_tienda AND a.id = otro.id_apartado
+                  WHERE otro.id_tienda = p.id_tienda AND otro.id_producto = p.id_producto
+                    AND otro.id_apartado <> %s AND a.fecha_inicio <= %s
+                    AND (a.fecha_cierre IS NULL OR a.fecha_cierre >= %s)
+              )
             ORDER BY p.nombre_producto, p.id_producto
-        """, (user.id_tienda, id_apartado))
+        """, (id_apartado, user.id_tienda, id_apartado, periodo["fecha_cierre"] or date.max, periodo["fecha_inicio"]))
         return cursor.fetchall()
 
 
@@ -159,7 +203,8 @@ def productos_apartado(id_apartado: int, user: TokenData = Depends(get_current_u
 def guardar_productos(id_apartado: int, productos: list[ProductoApartado],
                       user: TokenData = Depends(get_current_user)):
     with _cursor(user) as cursor:
-        _apartado(cursor, user.id_tienda, id_apartado, bloquear=True)
+        _bloquear_periodos(cursor, user.id_tienda)
+        periodo = _apartado(cursor, user.id_tienda, id_apartado, bloquear=True)
         ids = [p.id_producto for p in productos]
         if len(ids) != len(set(ids)):
             raise HTTPException(422, "Agrupa los dos papeles del producto en una sola fila")
@@ -171,6 +216,7 @@ def guardar_productos(id_apartado: int, productos: list[ProductoApartado],
             """, [user.id_tienda, *ids])
             if len(cursor.fetchall()) != len(ids):
                 raise HTTPException(400, "Producto no válido para esta tienda")
+        _validar_cruce(cursor, user.id_tienda, id_apartado, periodo["fecha_inicio"], periodo["fecha_cierre"], ids)
         cursor.execute("DELETE FROM apartado_productos WHERE id_tienda = %s AND id_apartado = %s",
                        (user.id_tienda, id_apartado))
         if productos:
@@ -219,7 +265,7 @@ def reporte_apartado(id_apartado: int, filtro: Literal["dia", "semana", "mes"] =
     with _cursor(user) as cursor:
         tienda = user.id_tienda
         apartado = _apartado(cursor, tienda, id_apartado)
-        inicio, hoy = apartado["fecha_inicio"], apartado["hoy"]
+        inicio, hoy = apartado["fecha_inicio"], _ultimo_dia(apartado)
         fecha = fecha or hoy
         if fecha.year < 1000 or fecha.year > hoy.year:
             raise HTTPException(422, "Fecha fuera de rango")
@@ -290,7 +336,7 @@ def reporte_apartado(id_apartado: int, filtro: Literal["dia", "semana", "mes"] =
                 par[1] += invertido
 
     return {
-        "hoy": hoy, "desde": desde, "hasta": hasta,
+        "hoy": apartado["hoy"], "ultimo_dia": hoy, "desde": desde, "hasta": hasta,
         "anterior": desde - timedelta(days=1) if desde > inicio else None,
         "siguiente": hasta + timedelta(days=1) if hasta < hoy else None,
         "saldo": saldo.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
@@ -310,7 +356,7 @@ def listar_ajustes(id_apartado: int, user: TokenData = Depends(get_current_user)
             WHERE id_tienda = %s AND id_apartado = %s
               AND fecha >= %s AND fecha < %s
             ORDER BY fecha DESC, id DESC
-        """, (user.id_tienda, id_apartado, apartado["fecha_inicio"], apartado["hoy"] + timedelta(days=1)))
+        """, (user.id_tienda, id_apartado, apartado["fecha_inicio"], _ultimo_dia(apartado) + timedelta(days=1)))
         return cursor.fetchall()
 
 
@@ -322,10 +368,12 @@ def crear_ajuste(id_apartado: int, datos: AjusteApartado, user: TokenData = Depe
         previa = _idem_reservar(cursor, user.id_tienda, idempotency_key, "ajuste_apartado", huella)
         if previa is not None:
             return previa
-        _apartado(cursor, user.id_tienda, id_apartado)
+        apartado = _apartado(cursor, user.id_tienda, id_apartado, bloquear=True)
+        if _ultimo_dia(apartado) < apartado["hoy"]:
+            raise HTTPException(409, "El apartado ya cerró y no admite ajustes nuevos")
         cursor.execute("""
-            INSERT INTO apartado_ajustes (id_tienda, id_apartado, tipo, monto, nota)
-            VALUES (%s, %s, %s, %s, %s)
+            INSERT INTO apartado_ajustes (id_tienda, id_apartado, tipo, monto, nota, fecha)
+            VALUES (%s, %s, %s, %s, %s, NOW())
         """, (user.id_tienda, id_apartado, datos.tipo, datos.monto, (datos.nota or "").strip() or None))
         respuesta = {"id": cursor.lastrowid}
         _idem_guardar(cursor, user.id_tienda, idempotency_key, respuesta, huella)

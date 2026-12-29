@@ -55,11 +55,16 @@ const iniciarApartados = (() => {
         }
     }
 
+    function ultimoDia() {
+        const cierre = actual().fecha_cierre;
+        return cierre && cierre < hoy ? cierre : hoy;
+    }
+
     function cambiarApartado() {
         el('contenido').hidden = true;
         filtro = 'dia';
         todos = false;
-        fecha = hoy;
+        fecha = ultimoDia();
         reporte();
     }
 
@@ -74,19 +79,19 @@ const iniciarApartados = (() => {
         el('dia').hidden = mensual;
         el('mes').hidden = el('anio').hidden = !mensual;
         el('dia').min = inicio;
-        el('dia').max = hoy;
+        el('dia').max = ultimoDia();
         el('dia').value = fecha;
         if (!mensual) return;
         const anio = fecha.slice(0, 4);
         el('anio').replaceChildren();
-        for (let n = Number(hoy.slice(0, 4)); n >= Number(inicio.slice(0, 4)); n--) {
+        for (let n = Number(ultimoDia().slice(0, 4)); n >= Number(inicio.slice(0, 4)); n--) {
             el('anio').add(new Option(n, n));
         }
         el('anio').value = anio;
         el('mes').replaceChildren(new Option('Todos', 'todos'));
         for (let n = 1; n <= 12; n++) {
             const mes = anio + '-' + String(n).padStart(2, '0');
-            if (mes >= inicio.slice(0, 7) && mes <= hoy.slice(0, 7)) {
+            if (mes >= inicio.slice(0, 7) && mes <= ultimoDia().slice(0, 7)) {
                 el('mes').add(new Option(meses[n], mes));
             }
         }
@@ -120,7 +125,7 @@ const iniciarApartados = (() => {
             hoy = r.hoy;
             el('estado').textContent = '';
             el('saldo').textContent = pesos(r.saldo);
-            el('rango').textContent = `Acumulado del ${fechaCorta(apartado.fecha_inicio)} al ${fechaCorta(hoy)}`;
+            el('rango').textContent = `Acumulado del ${fechaCorta(apartado.fecha_inicio)} al ${fechaCorta(r.ultimo_dia)}`;
             el('costos').hidden = !r.sin_costo;
             el('costos').textContent = `Entradas sin costo en el acumulado: ${r.sin_costo}. En este periodo: ${r.sin_costo_periodo}. Falta descontar su importe.`;
             for (const lado of ['anterior', 'siguiente']) {
@@ -154,7 +159,7 @@ const iniciarApartados = (() => {
         const mes = todos ? '01' : el('mes').value.slice(5);
         fecha = el('anio').value + '-' + mes + '-01';
         if (fecha < actual().fecha_inicio) fecha = actual().fecha_inicio;
-        if (fecha > hoy) fecha = hoy;
+        if (fecha > ultimoDia()) fecha = ultimoDia();
         reporte();
     };
 
@@ -162,6 +167,10 @@ const iniciarApartados = (() => {
         guardar = accion;
         el('titulo').textContent = titulo;
         el('campos').innerHTML = html;
+        if (el('cierre')) {
+            el('inicio').oninput = () => { el('cierre').min = el('inicio').value; };
+            el('inicio').oninput();
+        }
         el('error').textContent = '';
         el('guardar').textContent = eliminar ? 'Eliminar apartado' : 'Guardar';
         el('guardar').classList.toggle('btn-danger', eliminar);
@@ -197,9 +206,11 @@ const iniciarApartados = (() => {
     const camposApartado = (a = {}) => `
         <label>Nombre<input class="form-control" id="ap-nombre" required maxlength="100" placeholder="Ej. Cigarros y Time" value="${esc(a.nombre)}"></label>
         <label>Fecha de inicio<input class="form-control" type="date" id="ap-inicio" min="1000-01-01" max="${hoy}" value="${esc(a.fecha_inicio || hoy)}" required></label>
+        <label>Fecha de cierre (opcional)<input class="form-control" type="date" id="ap-cierre" value="${esc(a.fecha_cierre)}"></label>
         <label>Saldo inicial ($)<input class="form-control" id="ap-inicial" type="number" step="0.01" value="${esc(a.saldo_inicial ?? 0)}" required></label>`;
     const datosApartado = () => ({
-        nombre: el('nombre').value.trim(), fecha_inicio: el('inicio').value, saldo_inicial: el('inicial').value
+        nombre: el('nombre').value.trim(), fecha_inicio: el('inicio').value,
+        fecha_cierre: el('cierre').value || null, saldo_inicial: el('inicial').value
     });
     el('crear').onclick = () => abrir('Crear apartado', camposApartado(), async () => {
         return (await api('', 'POST', datosApartado(), 'apartado_' + duenoResurtido())).id;

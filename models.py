@@ -207,6 +207,7 @@ class SuscripcionTienda(BaseModel):
 class ApartadoNuevo(BaseModel):
     nombre: str = Field(min_length=1, max_length=100, pattern=r"\S")
     fecha_inicio: date = Field(ge=date(1000, 1, 1))
+    fecha_cierre: date | None = None
     saldo_inicial: Decimal = Field(default=Decimal(0), max_digits=14, decimal_places=2)
 
 
