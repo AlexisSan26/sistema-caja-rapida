@@ -196,3 +196,118 @@ def test_venta_sin_referencia_prefiere_activo_y_menor_id_sin_duplicar(client, ap
     r = _ok(client.get(ruta + "/reporte", headers=h))
     assert {f["grupo"]: f["vendido"] for f in r["grupos"]} == {"Anterior": 8, "Primero": 10, "Segundo": 20}
     assert r["total"]["vendido"] == 38
+
+
+@pytest.fixture
+def admin3(tienda_nueva, crear_usuario):
+    from secrets import token_urlsafe
+    from database import conectar_bd
+
+    admin = crear_usuario(tienda_nueva, rol="superadmin", password=token_urlsafe(24))
+    with conectar_bd() as cn, cn.cursor() as cur:
+        cur.execute("UPDATE usuarios SET username = 'admin3' WHERE id_usuario = %s", (admin["id_usuario"],))
+        cn.commit()
+    try:
+        yield admin
+    finally:
+        with conectar_bd() as cn, cn.cursor() as cur:
+            cur.execute("DELETE FROM usuarios WHERE id_usuario = %s", (admin["id_usuario"],))
+            cn.commit()
+
+
+def _edicion():
+    return {"nombre": "Nueva reserva", "fecha_inicio": "2024-03-01", "saldo_inicial": "125.75"}
+
+
+@pytest.mark.parametrize("metodo", ["PUT", "DELETE"])
+def test_candado_apartado(client, apartado, admin3, dos_tiendas, crear_usuario, metodo):
+    from database import conectar_bd
+    ruta, h, _ = apartado
+    otro = crear_usuario(dos_tiendas["a"]["id_tienda"], rol="superadmin")
+    datos = {"datos": _edicion()} if metodo == "PUT" else {}
+    assert client.request(metodo, ruta, headers=h, json=datos).status_code == 422
+    for clave in ("", "incorrecta", otro["password"]):
+        r = client.request(metodo, ruta, headers=h, json={**datos, "password_superadmin": clave})
+        assert r.status_code == 403
+        if clave:
+            assert clave not in r.text
+    datos["password_superadmin"] = admin3["password"]
+    assert client.request(metodo, ruta, headers=dos_tiendas["a"]["headers"], json=datos).status_code == 403
+    assert client.request(metodo, ruta, headers=admin3["headers"], json=datos).status_code == 404
+    with conectar_bd() as cn, cn.cursor() as cur:
+        for activo, rol in [(0, "superadmin"), (1, "dueno")]:
+            cur.execute("UPDATE usuarios SET activo = %s, rol = %s WHERE id_usuario = %s",
+                        (activo, rol, admin3["id_usuario"]))
+            cn.commit()
+            assert client.request(metodo, ruta, headers=h, json=datos).status_code == 403
+    assert _ok(client.get(ruta + "/reporte", headers=h))["saldo"] == 100.25
+
+
+def test_editar_recalcula_conserva_historial_y_exige_clave_vigente(client, apartado, admin3):
+    from database import conectar_bd
+    ruta, h, pid = apartado
+    with conectar_bd() as cn, cn.cursor() as cur:
+        cur.execute("""
+            INSERT INTO apartado_ajustes (id_apartado, id_tienda, fecha, tipo, monto)
+            SELECT id, id_tienda, '2024-02-28', 'suma', 30 FROM apartados WHERE id = %s
+        """, (ruta.split("/")[-1],))
+        cn.commit()
+    datos = {"datos": _edicion(), "password_superadmin": admin3["password"]}
+    headers = {**h, "Idempotency-Key": "edicion-prueba"}
+    futuro = {**datos, "datos": {**_edicion(), "fecha_inicio": "9999-12-31"}}
+    r = client.put(ruta, headers=headers, json=futuro)
+    assert r.status_code == 422 and admin3["password"] not in r.text
+    assert _ok(client.get(ruta + "/reporte", headers=h))["saldo"] == 130.25
+    _ok(client.put(ruta, headers=headers, json=datos))
+    assert _ok(client.put(ruta, headers=headers, json=datos))["repetido"]
+    assert _ok(client.get("/apartados", headers=h))["apartados"][0]["nombre"] == "Nueva reserva"
+    assert _ok(client.get(ruta + "/reporte", headers=h))["saldo"] == 125.75
+    assert _ok(client.get(ruta + "/productos", headers=h))[0]["id_producto"] == pid
+
+    nueva = admin3["password"] + "-otra"
+    _ok(client.put("/yo/password", headers=admin3["headers"],
+                   json={"password_actual": admin3["password"], "password_nueva": nueva}))
+    assert client.put(ruta, headers=headers, json=datos).status_code == 403
+    datos["password_superadmin"] = nueva
+    datos["datos"]["fecha_inicio"] = "2024-02-27"
+    _ok(client.put(ruta, headers=h, json=datos))
+    assert _ok(client.get(ruta + "/reporte", headers=h))["saldo"] == 155.75
+    with conectar_bd() as cn, cn.cursor() as cur:
+        cur.execute("SELECT respuesta FROM operaciones_idempotentes WHERE clave = 'edicion-prueba'")
+        assert admin3["password"] not in cur.fetchone()[0]
+
+
+def test_eliminar_libera_producto_sin_borrar_operaciones(client, apartado, admin3, dos_tiendas, crear_usuario):
+    from database import conectar_bd
+    ruta, h, pid = apartado
+    a = dos_tiendas["a"]
+    super_tienda = crear_usuario(a["id_tienda"], rol="superadmin")["headers"]
+    _ok(client.post("/registrar_venta_lote", headers=h, json={
+        "id_turno": a["id_turno"], "items": [{"producto": "Time", "id_producto": pid, "precio_unitario": 20}]
+    }))
+    _ok(client.post("/entrada_mercancia_lote", headers=h, json={
+        "items": [{"id_producto": pid, "cantidad": 2, "precio_costo": 6}]
+    }))
+    _ok(client.post(ruta + "/ajustes", headers={**h, "Idempotency-Key": "ajuste-previo"},
+                    json={"tipo": "suma", "monto": 10}))
+    otro = f"/apartados/{_crear(client, h, 'Otro')}"
+    assert _ok(client.get(ruta + "/reporte", headers=h))["saldo"] == 118.25
+
+    # CREATE TABLE LIKE en conftest no copia las dos claves foráneas de la 005.
+    with conectar_bd() as cn, cn.cursor() as cur:
+        for tabla in ("apartado_productos", "apartado_ajustes"):
+            cur.execute(f"""ALTER TABLE {tabla} ADD CONSTRAINT fk_test_{tabla}
+                FOREIGN KEY (id_tienda, id_apartado) REFERENCES apartados (id_tienda, id) ON DELETE CASCADE""")
+        try:
+            headers = {**super_tienda, "Idempotency-Key": "borrar-prueba"}
+            datos = {"password_superadmin": admin3["password"]}
+            _ok(client.request("DELETE", ruta, headers=headers, json=datos))
+            assert _ok(client.request("DELETE", ruta, headers=headers, json=datos))["repetido"]
+            assert client.get(ruta + "/reporte", headers=h).status_code == 404
+            cur.execute("SELECT COUNT(*) FROM apartado_ajustes WHERE id_tienda = %s", (a["id_tienda"],))
+            assert cur.fetchone()[0] == 0
+            _ok(client.put(otro + "/productos", headers=h, json=[_asignar(pid)]))
+            assert _ok(client.get(otro + "/reporte", headers=h))["saldo"] == 108.25
+        finally:
+            for tabla in ("apartado_productos", "apartado_ajustes"):
+                cur.execute(f"ALTER TABLE {tabla} DROP FOREIGN KEY fk_test_{tabla}")
