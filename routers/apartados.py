@@ -299,6 +299,16 @@ def reporte_apartado(id_apartado: int, filtro: Literal["dia", "semana", "mes"] =
                   AND ap.id_producto = COALESCE(m.id_producto_ref, nombres.id_producto)
                 WHERE m.id_tienda = %s AND ap.id_apartado = %s AND FIND_IN_SET('venta', ap.papel)
                   AND m.tipo_movimiento = 'VENTA' AND m.fecha_hora >= %s AND m.fecha_hora < %s
+                  AND COALESCE(m.metodo_pago, 'efectivo') = 'efectivo'
+                UNION ALL
+                SELECT DATE(b.fecha_hora), ap.grupo, r.monto, 0, 0
+                FROM abonos b
+                JOIN abono_partidas r ON r.id_tienda = b.id_tienda AND r.id_abono = b.id_abono
+                JOIN fiado_partidas f ON f.id_tienda = r.id_tienda AND f.id_partida = r.id_partida
+                JOIN apartado_productos ap ON ap.id_tienda = f.id_tienda AND ap.id_producto = f.id_producto
+                WHERE b.id_tienda = %s AND ap.id_apartado = %s AND FIND_IN_SET('venta', ap.papel)
+                  AND r.anterior = 0 AND COALESCE(b.metodo_pago, 'efectivo') = 'efectivo'
+                  AND b.fecha_hora >= %s AND b.fecha_hora < %s
                 UNION ALL
                 SELECT DATE(e.fecha_entrada), ap.grupo, 0,
                        e.cantidad * COALESCE(e.precio_costo, 0), e.precio_costo IS NULL
@@ -308,7 +318,8 @@ def reporte_apartado(id_apartado: int, filtro: Literal["dia", "semana", "mes"] =
                   AND e.cantidad > 0 AND e.fecha_entrada >= %s AND e.fecha_entrada < %s
             ) importes
             GROUP BY dia_periodo, grupo
-        """, (desde, hasta, tienda, tienda, id_apartado, inicio, fin, tienda, id_apartado, inicio, fin))
+        """, (desde, hasta, tienda, tienda, id_apartado, inicio, fin,
+              tienda, id_apartado, inicio, fin, tienda, id_apartado, inicio, fin))
         filas = cursor.fetchall()
         cursor.execute("""
             SELECT COALESCE(SUM(IF(tipo = 'suma', monto, -monto)), 0) AS neto

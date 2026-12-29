@@ -157,9 +157,21 @@ def _calcular_resumen(
                 resultados_reglas[g['nombre']] = resultados_reglas.get(g['nombre'], 0.0) + monto_g
                 total_deducciones += monto_g
 
-        if reglas:
+        # Un turno cerrado sin desglose también conserva el cálculo anterior.
+        periodos = {}
+        if not fecha_cierre:
             cursor.execute("""
-                SELECT m.producto, m.total_movimiento,
+                SELECT ap.id_producto, ap.grupo, a.fecha_inicio, a.fecha_cierre
+                FROM apartado_productos ap
+                JOIN apartados a ON a.id_tienda = ap.id_tienda AND a.id = ap.id_apartado
+                WHERE ap.id_tienda = %s AND FIND_IN_SET('venta', ap.papel)
+            """, (id_tienda,))
+            for periodo in cursor.fetchall():
+                periodos.setdefault(periodo["id_producto"], []).append(periodo)
+
+        if reglas or periodos:
+            cursor.execute("""
+                SELECT m.producto, m.total_movimiento, DATE(m.fecha_hora) AS dia, 0 AS es_abono,
                        COALESCE(
                            m.id_producto_ref,
                            (SELECT p.id_producto FROM productos p
@@ -168,13 +180,37 @@ def _calcular_resumen(
                        ) AS id_producto
                 FROM movimientos m
                 WHERE m.id_turno = %s AND m.id_tienda = %s AND m.tipo_movimiento = 'VENTA'
-                  AND COALESCE(m.metodo_pago, 'efectivo') NOT IN ('tarjeta', 'transferencia')
+                  AND COALESCE(m.metodo_pago, 'efectivo') = 'efectivo'
             """, (id_turno, id_tienda))
             ventas = cursor.fetchall()
+            if periodos:
+                # Un único movimiento por abono. Solo sus partidas de efectivo
+                # asignadas a productos del periodo se descuentan del neto.
+                cursor.execute("""
+                    SELECT NULL AS producto, r.monto AS total_movimiento, 1 AS es_abono,
+                           DATE(b.fecha_hora) AS dia, f.id_producto
+                    FROM movimientos m
+                    JOIN abonos b ON b.id_tienda = m.id_tienda AND b.id_lote = m.id_lote
+                    JOIN abono_partidas r ON r.id_tienda = b.id_tienda AND r.id_abono = b.id_abono
+                    JOIN fiado_partidas f ON f.id_tienda = r.id_tienda AND f.id_partida = r.id_partida
+                    WHERE m.id_turno = %s AND m.id_tienda = %s AND m.tipo_movimiento = 'COBRO_FIADO'
+                      AND r.anterior = 0 AND COALESCE(b.metodo_pago, 'efectivo') = 'efectivo'
+                      AND COALESCE(m.metodo_pago, 'efectivo') = 'efectivo'
+                """, (id_turno, id_tienda))
+                ventas.extend(cursor.fetchall())
             for v in ventas:
                 prod_lower = (v['producto'] or "").lower()
                 monto = float(v['total_movimiento'])
                 id_prod = v['id_producto']
+                grupo = None
+                if id_prod in periodos:
+                    grupo = next((p['grupo'] for p in periodos[id_prod]
+                                  if p['fecha_inicio'] <= v['dia'] and
+                                  (not p['fecha_cierre'] or v['dia'] <= p['fecha_cierre'])), None)
+                    if grupo is None:
+                        continue
+                elif v["es_abono"]:
+                    continue  # parte del abono que paga mercancía general
                 for r in reglas:
                     # Coincide por clave O por id_producto seleccionado
                     # #54: las claves solo aplican a turnos antiguos cerrados sin desglose guardado
@@ -183,9 +219,11 @@ def _calcular_resumen(
                     coincide_clave = any(clave in prod_lower for clave in claves)
                     coincide_id = id_prod is not None and id_prod in ids_sel
                     if coincide_clave or coincide_id:
-                        resultados_reglas[r['nombre']] += monto
-                        total_deducciones += monto
-                        break  # evitar doble conteo
+                        grupo = r['nombre']  # mantener el nombre del ticket sin descontar dos veces
+                        break
+                if grupo is not None:
+                    resultados_reglas[grupo] = resultados_reglas.get(grupo, 0.0) + monto
+                    total_deducciones += monto
 
     diferencia = None
     if efectivo_declarado is not None:

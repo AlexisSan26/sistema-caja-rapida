@@ -121,11 +121,12 @@ def test_saldo_metodos_merma_costos_fiados_y_ajustes(client, apartado, dos_tiend
         _ok(client.post(ruta + "/ajustes", headers={**h, "Idempotency-Key": tipo},
                         json={"tipo": tipo, "monto": monto}))
     r = _ok(client.get(ruta + "/reporte", headers=h))
-    assert r["total"] == {"vendido": 45, "invertido": 21.25, "diferencia": 23.75}
-    assert r["saldo"] == 131
+    # Solo la venta de $15 en efectivo y los $75 de fiado cobrados en efectivo.
+    assert r["total"] == {"vendido": 90, "invertido": 21.25, "diferencia": 68.75}
+    assert r["saldo"] == 176
     assert r["sin_costo"] == r["sin_costo_periodo"] == 1
     anterior = _ok(client.get(ruta + "/reporte?fecha=2024-02-27", headers=h))
-    assert anterior["saldo"] == 131 and anterior["sin_costo_periodo"] == 0
+    assert anterior["saldo"] == 176 and anterior["sin_costo_periodo"] == 0
     assert anterior["total"]["vendido"] == 0
 
 
