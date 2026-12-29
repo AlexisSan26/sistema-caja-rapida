@@ -175,12 +175,16 @@ def reporte_apartado(id_apartado: int, filtro: Literal["dia", "semana", "mes"] =
                        COALESCE(m.total_movimiento, 0) AS venta,
                        0 AS compra, 0 AS sin_costo
                 FROM movimientos m
+                LEFT JOIN (
+                    -- Mismo desempate que helpers.py: primero activo, después menor ID.
+                    SELECT id_tienda, nombre_producto,
+                           COALESCE(MIN(IF(activo = 1, id_producto, NULL)), MIN(id_producto)) AS id_producto
+                    FROM productos WHERE id_tienda = %s
+                    GROUP BY id_tienda, nombre_producto
+                ) nombres ON m.id_producto_ref IS NULL AND nombres.id_tienda = m.id_tienda
+                         AND nombres.nombre_producto = m.producto
                 JOIN apartado_productos ap ON ap.id_tienda = m.id_tienda
-                  AND ap.id_producto = COALESCE(m.id_producto_ref, (
-                      SELECT p.id_producto FROM productos p
-                      WHERE p.nombre_producto = m.producto AND p.id_tienda = m.id_tienda
-                      ORDER BY (p.activo = 1) DESC, p.id_producto LIMIT 1
-                  ))
+                  AND ap.id_producto = COALESCE(m.id_producto_ref, nombres.id_producto)
                 WHERE m.id_tienda = %s AND ap.id_apartado = %s AND FIND_IN_SET('venta', ap.papel)
                   AND m.tipo_movimiento = 'VENTA' AND m.fecha_hora >= %s AND m.fecha_hora < %s
                 UNION ALL
@@ -192,7 +196,7 @@ def reporte_apartado(id_apartado: int, filtro: Literal["dia", "semana", "mes"] =
                   AND e.cantidad > 0 AND e.fecha_entrada >= %s AND e.fecha_entrada < %s
             ) importes
             GROUP BY dia_periodo, grupo
-        """, (desde, hasta, tienda, id_apartado, inicio, fin, tienda, id_apartado, inicio, fin))
+        """, (desde, hasta, tienda, tienda, id_apartado, inicio, fin, tienda, id_apartado, inicio, fin))
         filas = cursor.fetchall()
         cursor.execute("""
             SELECT COALESCE(SUM(IF(tipo = 'suma', monto, -monto)), 0) AS neto
