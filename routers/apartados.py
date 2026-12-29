@@ -1,4 +1,8 @@
+from calendar import monthrange
 from contextlib import contextmanager
+from datetime import date, timedelta
+from decimal import Decimal, ROUND_HALF_UP
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException
 from mysql.connector import IntegrityError
@@ -115,3 +119,113 @@ def guardar_productos(id_apartado: int, productos: list[ProductoApartado],
                     raise HTTPException(409, "Un producto ya pertenece a otro apartado") from error
                 raise
         return {"ok": True}
+
+
+def _periodo(fecha, filtro, todos, inicio, hoy):
+    if todos and filtro != "mes":
+        raise HTTPException(422, "Todos solo está disponible en Mes")
+    if filtro == "dia":
+        desde = hasta = fecha
+    elif filtro == "semana":
+        desde = fecha - timedelta(days=fecha.weekday())
+        hasta = desde + timedelta(days=6)
+    elif todos:
+        desde, hasta = date(fecha.year, 1, 1), date(fecha.year, 12, 31)
+    else:
+        desde = fecha.replace(day=1)
+        hasta = fecha.replace(day=monthrange(fecha.year, fecha.month)[1])
+    if hasta < inicio or desde > hoy:
+        raise HTTPException(422, "Periodo fuera de las fechas del apartado")
+    return max(desde, inicio), min(hasta, hoy)
+
+
+def _importes(venta, compra):
+    def pesos(valor):
+        return valor.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    return {"vendido": pesos(venta), "invertido": pesos(compra), "diferencia": pesos(venta - compra)}
+
+
+@router.get("/{id_apartado}/reporte")
+def reporte_apartado(id_apartado: int, filtro: Literal["dia", "semana", "mes"] = "dia",
+                     fecha: date | None = None, todos: bool = False,
+                     user: TokenData = Depends(get_current_user)):
+    with _cursor(user) as cursor:
+        tienda = user.id_tienda
+        apartado = _apartado(cursor, tienda, id_apartado)
+        inicio, hoy = apartado["fecha_inicio"], apartado["hoy"]
+        fecha = fecha or hoy
+        if fecha.year < 1000 or fecha.year > hoy.year:
+            raise HTTPException(422, "Fecha fuera de rango")
+        desde, hasta = _periodo(fecha, filtro, todos, inicio, hoy)
+        fin = hoy + timedelta(days=1)
+        cursor.execute("""
+            SELECT DISTINCT grupo COLLATE utf8mb4_bin AS grupo FROM apartado_productos
+            WHERE id_tienda = %s AND id_apartado = %s ORDER BY grupo
+        """, (tienda, id_apartado))
+        grupos = {r["grupo"]: [Decimal(0), Decimal(0)] for r in cursor.fetchall()}
+
+        # Las filas fuera del filtro se condensan en un solo acumulado por grupo.
+        # No se cruzan las entradas con las ventas: cada movimiento se suma una vez.
+        cursor.execute("""
+            SELECT IF(dia BETWEEN %s AND %s, dia, NULL) AS dia_periodo, grupo,
+                   SUM(venta) AS vendido, SUM(compra) AS invertido, SUM(sin_costo) AS faltantes
+            FROM (
+                SELECT DATE(m.fecha_hora) AS dia, ap.grupo COLLATE utf8mb4_bin AS grupo,
+                       COALESCE(m.total_movimiento, 0) AS venta,
+                       0 AS compra, 0 AS sin_costo
+                FROM movimientos m
+                JOIN apartado_productos ap ON ap.id_tienda = m.id_tienda
+                  AND ap.id_producto = COALESCE(m.id_producto_ref, (
+                      SELECT p.id_producto FROM productos p
+                      WHERE p.nombre_producto = m.producto AND p.id_tienda = m.id_tienda
+                      ORDER BY (p.activo = 1) DESC, p.id_producto LIMIT 1
+                  ))
+                WHERE m.id_tienda = %s AND ap.id_apartado = %s AND FIND_IN_SET('venta', ap.papel)
+                  AND m.tipo_movimiento = 'VENTA' AND m.fecha_hora >= %s AND m.fecha_hora < %s
+                UNION ALL
+                SELECT DATE(e.fecha_entrada), ap.grupo, 0,
+                       e.cantidad * COALESCE(e.precio_costo, 0), e.precio_costo IS NULL
+                FROM entradas_mercancia e
+                JOIN apartado_productos ap ON ap.id_tienda = e.id_tienda AND ap.id_producto = e.id_producto
+                WHERE e.id_tienda = %s AND ap.id_apartado = %s AND FIND_IN_SET('compra', ap.papel)
+                  AND e.cantidad > 0 AND e.fecha_entrada >= %s AND e.fecha_entrada < %s
+            ) importes
+            GROUP BY dia_periodo, grupo
+        """, (desde, hasta, tienda, id_apartado, inicio, fin, tienda, id_apartado, inicio, fin))
+        filas = cursor.fetchall()
+        cursor.execute("""
+            SELECT COALESCE(SUM(IF(tipo = 'suma', monto, -monto)), 0) AS neto
+            FROM apartado_ajustes
+            WHERE id_tienda = %s AND id_apartado = %s AND fecha >= %s AND fecha < %s
+        """, (tienda, id_apartado, inicio, fin))
+        ajustes = cursor.fetchone()["neto"]
+
+    def clave(dia):
+        return dia.isoformat()[:7] if todos else dia.isoformat()
+
+    dias = {clave(desde + timedelta(days=n)): [Decimal(0), Decimal(0)]
+            for n in range((hasta - desde).days + 1)}
+    total = [Decimal(0), Decimal(0)]
+    saldo = apartado["saldo_inicial"] + ajustes
+    faltantes = faltantes_periodo = 0
+    for fila in filas:
+        vendido, invertido = fila["vendido"], fila["invertido"]
+        saldo += vendido - invertido
+        faltantes += int(fila["faltantes"])
+        if fila["dia_periodo"] is not None:
+            faltantes_periodo += int(fila["faltantes"])
+            for par in (dias[clave(fila["dia_periodo"])], grupos[fila["grupo"]], total):
+                par[0] += vendido
+                par[1] += invertido
+
+    return {
+        "hoy": hoy, "desde": desde, "hasta": hasta,
+        "anterior": desde - timedelta(days=1) if desde > inicio else None,
+        "siguiente": hasta + timedelta(days=1) if hasta < hoy else None,
+        "saldo": saldo.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+        "sin_costo": faltantes, "sin_costo_periodo": faltantes_periodo,
+        "periodo": [{"fecha": k, **_importes(*v)} for k, v in dias.items()],
+        "grupos": [{"grupo": k, **_importes(*v)} for k, v in grupos.items()],
+        "total": _importes(*total),
+    }
