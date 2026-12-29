@@ -312,3 +312,161 @@ def test_eliminar_libera_producto_sin_borrar_operaciones(client, apartado, admin
         finally:
             for tabla in ("apartado_productos", "apartado_ajustes"):
                 cur.execute(f"ALTER TABLE {tabla} DROP FOREIGN KEY fk_test_{tabla}")
+
+
+def _cuenta_nueva(client, h):
+    cliente = _ok(client.post("/clientes", headers=h, json={"nombre": "Prueba reparto"}))["id_cliente"]
+    cuenta = _ok(client.get(f"/cuenta_fiado/{cliente}", headers=h))["id_cuenta"]
+    return cliente, cuenta
+
+
+def _fiar(client, caja, cuenta, items):
+    return client.post("/agregar_fiado_lote", headers=caja["headers"], json={
+        "id_cuenta": cuenta, "id_turno": caja["id_turno"], "items": items
+    })
+
+
+def _pagar(client, caja, cuenta, monto, metodo="efectivo", clave=None):
+    headers = dict(caja["headers"])
+    if clave:
+        headers["Idempotency-Key"] = clave
+    return _ok(client.post("/registrar_abono", headers=headers, json={
+        "id_cuenta": cuenta, "id_turno": caja["id_turno"], "monto": monto, "metodo_pago": metodo
+    }))
+
+
+def test_abono_preferencial_un_movimiento_y_un_descuento(client, apartado, dos_tiendas):
+    ruta, h, time = apartado
+    a = dos_tiendas["a"]
+    cigarros = _producto(client, a, "Cigarros")
+    _ok(client.put(ruta + "/productos", headers=h, json=[_asignar(time), _asignar(cigarros, "Cigarros")]))
+    _ok(client.put("/configuracion_tienda", headers=h, json={"reglas": [
+        {"nombre": "Cigarros", "claves": "", "ids_productos": [cigarros]}
+    ]}))
+    _, cuenta = _cuenta_nueva(client, h)
+    _ok(_fiar(client, a, cuenta, [
+        {"producto": "General", "precio": 70},
+        {"producto": "Nombre anterior", "precio": 80, "id_producto": cigarros},
+        {"producto": "Time", "precio": 50}
+    ]))
+    assert _ok(client.get(ruta + "/reporte", headers=h))["total"]["vendido"] == 0
+    primero = _pagar(client, a, cuenta, 100, clave="primer-abono")
+    assert _pagar(client, a, cuenta, 100, clave="primer-abono")["repetido"]
+    movs = _ok(client.get(f"/movimientos_turno/{a['id_turno']}", headers=h))
+    assert len(movs) == 1 and movs[0]["id_lote"] == primero["id_lote"]
+    assert movs[0]["tipo_movimiento"] == "COBRO_FIADO" and movs[0]["total_movimiento"] == 100
+    r = _ok(client.get(ruta + "/reporte", headers=h))
+    assert {g["grupo"]: g["vendido"] for g in r["grupos"]} == {"Cigarros": 80, "Time": 20}
+    assert _pagar(client, a, cuenta, 60)["saldo_restante"] == 40
+    _ok(client.post("/registrar_venta_lote", headers=h, json={"id_turno": a["id_turno"], "items": [
+        {"producto": "Cigarros", "precio_unitario": 5, "id_producto": cigarros}
+    ]}))
+    corte = _ok(client.post(f"/corte_caja/{a['id_turno']}", headers=h, json={}))
+    assert corte["reglas_resumen"] == {"Cigarros": 85, "Time": 50}
+    assert corte["total_en_caja"] == 165 and corte["total_neto"] == 30
+    assert _ok(client.get(ruta + "/reporte", headers=h))["total"]["vendido"] == 135
+    _ok(client.put(ruta + "/productos", headers=h, json=[]))
+    historial = _ok(client.get(f"/resumen_turno/{a['id_turno']}", headers=h))
+    assert historial["reglas_resumen"] == corte["reglas_resumen"]
+
+
+@pytest.mark.parametrize("metodo", ["tarjeta", "transferencia"])
+def test_pago_digital_consume_deuda_pero_no_efectivo(client, apartado, dos_tiendas, metodo):
+    ruta, h, pid = apartado
+    a = dos_tiendas["a"]
+    _, cuenta = _cuenta_nueva(client, h)
+    _ok(_fiar(client, a, cuenta, [{"producto": "Pan", "precio": 60},
+                                 {"producto": "Time", "precio": 50, "id_producto": pid}]))
+    _ok(client.post("/registrar_venta_lote", headers=h, json={
+        "id_turno": a["id_turno"], "metodo_pago": metodo, "items": [{"producto": "Time", "precio_unitario": 90}]
+    }))
+    assert _pagar(client, a, cuenta, 35, metodo)["saldo_restante"] == 75
+    assert _ok(client.get(ruta + "/reporte", headers=h))["saldo"] == 100.25
+    abono = _pagar(client, a, cuenta, 40)
+    assert _ok(client.get(ruta + "/reporte", headers=h))["total"]["vendido"] == 15
+    resumen = _ok(client.get(f"/resumen_turno/{a['id_turno']}", headers=h))
+    assert resumen["pagos_digitales"][metodo]["total"] == 125
+    assert resumen["total_en_caja"] == 40 and resumen["total_neto"] == 25
+    _ok(client.delete("/borrar_lote/" + abono["id_lote"], headers=h))
+    assert _ok(client.get(ruta + "/reporte", headers=h))["saldo"] == 100.25
+    _pagar(client, a, cuenta, 75)
+    assert _ok(client.get(ruta + "/reporte", headers=h))["total"]["vendido"] == 15
+
+
+def test_anulacion_con_otra_cuenta_conserva_prioridad(client, apartado, dos_tiendas):
+    ruta, h, _ = apartado
+    a = dos_tiendas["a"]
+    cliente, cuenta = _cuenta_nueva(client, h)
+    _ok(_fiar(client, a, cuenta, [{"producto": "Galletas", "precio": 30}, {"producto": "Time", "precio": 20}]))
+    abono = _pagar(client, a, cuenta, 50)
+    otra = _ok(client.get(f"/cuenta_fiado/{cliente}", headers=h))["id_cuenta"]
+    _ok(_fiar(client, a, otra, [{"producto": "Leche", "precio": 50}]))
+    movs = _ok(client.get(f"/movimientos_turno/{a['id_turno']}", headers=h))
+    mov = next(m for m in movs if m["id_lote"] == abono["id_lote"])
+    _ok(client.delete(f"/borrar_movimiento/{mov['id_movimiento']}", headers=h))
+    assert _ok(client.get(ruta + "/reporte", headers=h))["total"]["vendido"] == 0
+    assert _pagar(client, a, otra, 25)["saldo_restante"] == 75
+    assert _ok(client.get(ruta + "/reporte", headers=h))["total"]["vendido"] == 20
+
+
+def test_periodos_cierre_inclusivo_y_abonos_entre_apartados(client, apartado, dos_tiendas, admin3):
+    from database import conectar_bd
+    ruta, h, pid = apartado
+    a = dos_tiendas["a"]
+    hoy = date.fromisoformat(_ok(client.get("/apartados", headers=h))["hoy"])
+    ayer = (hoy - timedelta(days=1)).isoformat()
+    _, cuenta = _cuenta_nueva(client, h)
+    _ok(_fiar(client, a, cuenta, [{"producto": "Time", "precio": 100}]))
+    lote = _pagar(client, a, cuenta, 40)["id_lote"]
+    with conectar_bd() as cn, cn.cursor() as cur:
+        for tabla in ("abonos", "movimientos"):
+            cur.execute(f"UPDATE {tabla} SET fecha_hora = %s WHERE id_tienda = %s AND id_lote = %s",
+                        (ayer + " 23:59:59", a["id_tienda"], lote))
+        cur.execute("UPDATE detalle_fiado SET fecha_hora = %s WHERE id_tienda = %s", (ayer, a["id_tienda"]))
+        cn.commit()
+    datos = {"nombre": "Anterior", "fecha_inicio": ayer, "fecha_cierre": ayer}
+    def editar(cierre):
+        return client.put(ruta, headers=h, json={
+            "datos": {**datos, "fecha_cierre": cierre}, "password_superadmin": admin3["password"]
+        })
+    _ok(editar(ayer))
+    assert editar((hoy - timedelta(days=2)).isoformat()).status_code == 422
+    assert client.post(ruta + "/ajustes", headers={**h, "Idempotency-Key": "cerrado"},
+                       json={"tipo": "suma", "monto": 10}).status_code == 409
+    otro = f"/apartados/{_crear(client, h, 'Nuevo', hoy.isoformat())}"
+    assert [p["id_producto"] for p in _ok(client.get(otro + "/productos", headers=h))] == [pid]
+    _ok(client.put(otro + "/productos", headers=h, json=[_asignar(pid)]))
+    assert editar(hoy.isoformat()).status_code == 409
+    assert editar(None).status_code == 409
+    _pagar(client, a, cuenta, 60)
+    _ok(client.post("/entrada_mercancia_lote", headers=h, json={"items": [
+        {"id_producto": pid, "cantidad": 2, "precio_costo": 12}
+    ]}))
+    anterior = _ok(client.get(ruta + "/reporte?filtro=mes&todos=true", headers=h))
+    assert anterior["saldo"] == 40 and anterior["hasta"] == ayer and not anterior["siguiente"]
+    assert _ok(client.get(ruta + "/reporte", headers=h))["desde"] == ayer
+    assert client.get(ruta + "/reporte?fecha=" + hoy.isoformat(), headers=h).status_code == 422
+    nuevo = _ok(client.get(otro + "/reporte", headers=h))
+    assert nuevo["total"] == {"vendido": 60, "invertido": 24, "diferencia": 36}
+    assert nuevo["saldo"] == 136.25
+    resumen = _ok(client.get(f"/resumen_turno/{a['id_turno']}", headers=h))
+    assert resumen["reglas_resumen"] == {"Time": 100} and resumen["total_neto"] == 0
+
+
+def test_fiado_previo_y_abono_manual_no_se_duplican(client, apartado, dos_tiendas):
+    from database import conectar_bd
+    ruta, h, pid = apartado
+    a = dos_tiendas["a"]
+    _, cuenta = _cuenta_nueva(client, h)
+    ajeno = _producto(client, dos_tiendas["b"])
+    assert _fiar(client, a, cuenta, [{"producto": "Time", "id_producto": ajeno, "precio": 50}]).status_code == 400
+    with conectar_bd() as cn, cn.cursor() as cur:
+        cur.execute("""INSERT INTO detalle_fiado (id_tienda,id_cuenta,producto,cantidad,precio)
+                       VALUES (%s,%s,'Time',1,50)""", (a["id_tienda"], cuenta))
+        cur.execute("INSERT INTO abonos (id_tienda,id_cuenta,monto) VALUES (%s,%s,30)", (a["id_tienda"], cuenta))
+        cn.commit()
+    _ok(client.post(ruta + "/ajustes", headers={**h, "Idempotency-Key": "previo"},
+                    json={"tipo": "suma", "monto": 30}))
+    _pagar(client, a, cuenta, 20)
+    r = _ok(client.get(ruta + "/reporte", headers=h))
+    assert r["total"]["vendido"] == 20 and r["saldo"] == 150.25
