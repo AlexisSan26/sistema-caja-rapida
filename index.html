@@ -262,6 +262,53 @@
 <div class="container mt-4 pb-5" style="max-width:600px;">
     <h4 class="text-center mb-3" style="margin-top:2.5rem;">📊 Reportes</h4>
 
+    <details id="ap-panel" class="solo-dueno mb-4" hidden>
+        <summary>Apartados</summary>
+        <div class="p-3 pt-1">
+            <div class="d-flex gap-2">
+                <select class="form-select" id="ap-selector" aria-label="Apartado"></select>
+                <button class="btn btn-outline-success text-nowrap" id="ap-crear">+ Crear</button>
+            </div>
+            <p id="ap-estado" class="mb-0 mt-2 text-secondary" role="status"></p>
+            <div id="ap-contenido" hidden>
+                <div class="ap-saldo mt-3">
+                    Dinero que debes tener
+                    <strong id="ap-saldo" class="d-block fs-2"></strong>
+                    <small id="ap-rango"></small>
+                </div>
+                <div id="ap-costos" class="alert alert-warning my-2 small" hidden></div>
+                <div class="d-flex gap-2 mt-2">
+                    <button class="btn btn-success flex-fill" id="ap-ajustar">Retiro o ajuste</button>
+                    <button class="btn btn-outline-success flex-fill" id="ap-productos">Productos</button>
+                </div>
+                <div id="ap-filtros" class="btn-group w-100 my-3" role="group" aria-label="Periodo">
+                    <button class="btn btn-outline-success" data-filtro="dia">Día</button>
+                    <button class="btn btn-outline-success" data-filtro="semana">Semana</button>
+                    <button class="btn btn-outline-success" data-filtro="mes">Mes</button>
+                </div>
+                <div class="d-flex gap-1">
+                    <button id="ap-anterior" class="btn btn-light border" aria-label="Periodo anterior">←</button>
+                    <input id="ap-dia" class="form-control" type="date" aria-label="Fecha del periodo">
+                    <select id="ap-mes" class="form-select" aria-label="Mes" hidden></select>
+                    <select id="ap-anio" class="form-select" aria-label="Año del mes" hidden></select>
+                    <button id="ap-siguiente" class="btn btn-light border" aria-label="Periodo siguiente">→</button>
+                </div>
+                <div id="ap-tablas"></div>
+            </div>
+        </div>
+        <dialog id="ap-dialogo" aria-labelledby="ap-titulo">
+            <form id="ap-form">
+                <h5 id="ap-titulo"></h5>
+                <div id="ap-campos"></div>
+                <div id="ap-error" class="text-danger mt-2" role="alert"></div>
+                <div class="d-flex gap-2 mt-3">
+                    <button class="btn btn-outline-secondary flex-fill" type="button" id="ap-cancelar">Cancelar</button>
+                    <button class="btn btn-success flex-fill" id="ap-guardar">Guardar</button>
+                </div>
+            </form>
+        </dialog>
+    </details>
+
     <h6 class="text-center mb-3 text-secondary">🧾 Turno en curso</h6>
     <div class="row g-2 mb-3">
         <div class="col-6">
@@ -666,6 +713,7 @@
 <script src="js/fiados.js"></script>
 <script src="js/historial.js"></script>
 <script src="js/reportes.js"></script>
+<script src="js/apartados.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
 <script src="js/config_ticket.js"></script>
 <script src="js/scanner.js"></script>

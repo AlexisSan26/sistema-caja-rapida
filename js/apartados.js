@@ -1,0 +1,303 @@
+// Apartados solo se consulta al desplegar la sección de Reportes.
+const iniciarApartados = (() => {
+    const el = id => document.getElementById('ap-' + id);
+    const panel = el('panel'), selector = el('selector'), dialogo = el('dialogo');
+    const moneda = new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN' });
+    const pesos = valor => moneda.format(valor);
+    const fechaCorta = valor => valor.split('-').reverse().join('/');
+    const meses = ['Todos', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+        'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+    let lista = [], hoy, fecha, filtro = 'dia', todos = false, solicitud = 0;
+    let guardar, enviando = false;
+    const actual = () => lista.find(a => a.id === Number(selector.value));
+
+    async function api(ruta, metodo = 'GET', datos, operacion) {
+        const headers = {};
+        if (datos) headers['Content-Type'] = 'application/json';
+        if (operacion) headers['Idempotency-Key'] = claveIdempotente(operacion);
+        let respuesta;
+        try {
+            respuesta = await fetch(API_URL + '/apartados' + ruta, {
+                method: metodo, headers, body: JSON.stringify(datos)
+            });
+        } catch {
+            if (!rolDelToken()) dialogo.close();
+            throw new Error('Sin conexión. Reintenta la misma operación.');
+        }
+        const json = await respuesta.json();
+        if (!respuesta.ok) {
+            if (operacion && respuesta.status < 500) liberarClaveIdempotente(operacion);
+            throw new Error(typeof json.detail === 'string' ? json.detail : 'Revisa los datos e intenta de nuevo.');
+        }
+        if (operacion) liberarClaveIdempotente(operacion);
+        return json;
+    }
+
+    async function cargar(id = Number(selector.value)) {
+        const turno = ++solicitud;
+        el('contenido').hidden = true;
+        el('estado').textContent = 'Cargando apartados…';
+        selector.disabled = el('crear').disabled = true;
+        try {
+            const datos = await api('');
+            if (turno !== solicitud) return;
+            lista = datos.apartados;
+            hoy = datos.hoy;
+            selector.replaceChildren(...lista.map(a => new Option(a.nombre, a.id)));
+            if (lista.some(a => a.id === id)) selector.value = id;
+            el('crear').disabled = false;
+            selector.disabled = !lista.length;
+            if (lista.length) cambiarApartado();
+            else el('estado').textContent = 'Crea un apartado para comenzar.';
+        } catch (error) {
+            if (turno === solicitud) el('estado').textContent = error.message;
+        }
+    }
+
+    function cambiarApartado() {
+        el('contenido').hidden = true;
+        filtro = 'dia';
+        todos = false;
+        fecha = hoy;
+        reporte();
+    }
+
+    function controles() {
+        const inicio = actual().fecha_inicio;
+        el('filtros').querySelectorAll('button').forEach(b => {
+            const activo = filtro === b.dataset.filtro;
+            b.classList.toggle('active', activo);
+            b.setAttribute('aria-pressed', String(activo));
+        });
+        const mensual = filtro === 'mes';
+        el('dia').hidden = mensual;
+        el('mes').hidden = el('anio').hidden = !mensual;
+        el('dia').min = inicio;
+        el('dia').max = hoy;
+        el('dia').value = fecha;
+        if (!mensual) return;
+        const anio = fecha.slice(0, 4);
+        el('anio').replaceChildren();
+        for (let n = Number(hoy.slice(0, 4)); n >= Number(inicio.slice(0, 4)); n--) {
+            el('anio').add(new Option(n, n));
+        }
+        el('anio').value = anio;
+        el('mes').replaceChildren(new Option('Todos', 'todos'));
+        for (let n = 1; n <= 12; n++) {
+            const mes = anio + '-' + String(n).padStart(2, '0');
+            if (mes >= inicio.slice(0, 7) && mes <= hoy.slice(0, 7)) {
+                el('mes').add(new Option(meses[n], mes));
+            }
+        }
+        el('mes').value = todos ? 'todos' : fecha.slice(0, 7);
+    }
+
+    function tabla(titulo, columna, filas, total) {
+        const fila = (nombre, x) => `<tr><th scope="row">${esc(nombre)}</th>
+            <td data-titulo="Vendido">${pesos(x.vendido)}</td>
+            <td data-titulo="Invertido">${pesos(x.invertido)}</td>
+            <td data-titulo="Diferencia" class="${x.diferencia < 0 ? 'text-danger' : ''}">${pesos(x.diferencia)}</td></tr>`;
+        return `<table><caption>${esc(titulo)}</caption>
+            <thead><tr><th>${columna}</th><th>Vendido</th><th>Invertido</th><th>Diferencia</th></tr></thead>
+            <tbody>${filas.map(x => fila(x.grupo ?? (todos ? meses[Number(x.fecha.slice(5))] : fechaCorta(x.fecha)), x)).join('')}</tbody>
+            <tfoot>${fila('Total', total)}</tfoot></table>`;
+    }
+
+    async function reporte() {
+        const turno = ++solicitud;
+        const apartado = actual();
+        controles();
+        el('estado').textContent = 'Cargando reporte…';
+        el('tablas').replaceChildren();
+        el('anterior').disabled = el('siguiente').disabled = true;
+        el('saldo').textContent = '…';
+        el('costos').hidden = true;
+        try {
+            const params = new URLSearchParams({ filtro, fecha, todos });
+            const r = await api(`/${apartado.id}/reporte?${params}`);
+            if (turno !== solicitud) return;
+            hoy = r.hoy;
+            el('estado').textContent = '';
+            el('saldo').textContent = pesos(r.saldo);
+            el('rango').textContent = `Acumulado del ${fechaCorta(apartado.fecha_inicio)} al ${fechaCorta(hoy)}`;
+            el('costos').hidden = !r.sin_costo;
+            el('costos').textContent = `Entradas sin costo en el acumulado: ${r.sin_costo}. En este periodo: ${r.sin_costo_periodo}. Falta descontar su importe.`;
+            for (const lado of ['anterior', 'siguiente']) {
+                el(lado).disabled = !r[lado];
+                el(lado).onclick = () => { fecha = r[lado]; reporte(); };
+            }
+            const titulo = r.desde === r.hasta ? 'Resumen del día' : fechaCorta(r.desde) + ' – ' + fechaCorta(r.hasta);
+            el('tablas').innerHTML = tabla(titulo, todos ? 'Mes' : 'Día', r.periodo, r.total)
+                + (r.grupos.length ? tabla('Por grupo', 'Grupo', r.grupos, r.total)
+                    : '<p class="text-secondary mt-3">En Productos, asigna los artículos que se venden o se compran.</p>');
+            el('contenido').hidden = false;
+        } catch (error) {
+            if (turno === solicitud) el('estado').textContent = error.message;
+        }
+    }
+
+    selector.onchange = cambiarApartado;
+    el('filtros').onclick = e => {
+        if (!e.target.dataset.filtro) return;
+        filtro = e.target.dataset.filtro;
+        todos = false;
+        reporte();
+    };
+    el('dia').onchange = e => {
+        if (!e.target.value || !e.target.reportValidity()) return;
+        fecha = e.target.value;
+        reporte();
+    };
+    el('mes').onchange = el('anio').onchange = () => {
+        todos = el('mes').value === 'todos';
+        const mes = todos ? '01' : el('mes').value.slice(5);
+        fecha = el('anio').value + '-' + mes + '-01';
+        if (fecha < actual().fecha_inicio) fecha = actual().fecha_inicio;
+        if (fecha > hoy) fecha = hoy;
+        reporte();
+    };
+
+    function abrir(titulo, html, accion) {
+        guardar = accion;
+        el('titulo').textContent = titulo;
+        el('campos').innerHTML = html;
+        el('error').textContent = '';
+        dialogo.classList.toggle('ap-catalogo', titulo === 'Productos');
+        dialogo.showModal();
+    }
+
+    el('cancelar').onclick = () => dialogo.close();
+    dialogo.oncancel = e => { if (enviando) e.preventDefault(); };
+    el('form').onkeydown = e => {
+        if (e.key === 'Enter' && e.target.type === 'search') e.preventDefault();
+    };
+    el('form').onsubmit = async e => {
+        e.preventDefault();
+        if (enviando) return;
+        enviando = el('guardar').disabled = el('cancelar').disabled = true;
+        el('campos').inert = true;
+        try {
+            const nuevo = await guardar();
+            dialogo.close();
+            if (nuevo) cargar(nuevo);
+            else reporte();
+        } catch (error) {
+            el('error').textContent = error.message;
+        } finally {
+            enviando = el('guardar').disabled = el('cancelar').disabled = false;
+            el('campos').inert = false;
+        }
+    };
+
+    el('crear').onclick = () => abrir('Crear apartado', `
+        <label>Nombre<input class="form-control" id="ap-nombre" required maxlength="100" placeholder="Ej. Cigarros y Time"></label>
+        <label>Fecha de inicio<input class="form-control" type="date" id="ap-inicio" min="1000-01-01" max="${hoy}" value="${hoy}" required></label>
+        <label>Saldo inicial ($)<input class="form-control" id="ap-inicial" type="number" step="0.01" value="0" required></label>`,
+        async () => {
+            const datos = { nombre: el('nombre').value.trim(), fecha_inicio: el('inicio').value, saldo_inicial: el('inicial').value };
+            return (await api('', 'POST', datos, 'apartado_' + duenoResurtido())).id;
+        });
+
+    el('ajustar').onclick = async () => {
+        const id = actual().id, ruta = `/${id}/ajustes`;
+        abrir('Retiro o ajuste', `
+            <label>Tipo<select id="ap-tipo" class="form-select">
+                <option value="resta">Restar · retiro</option><option value="suma">Sumar · ingreso</option>
+            </select></label>
+            <label>Monto ($)<input class="form-control" type="number" min="0.01" step="0.01" required id="ap-monto"></label>
+            <label>Nota (opcional)<input class="form-control" id="ap-nota" maxlength="200"></label>
+            <p class="small text-secondary mt-2">Solo modifica este apartado. Los fiados y sus abonos se ajustan aquí a mano.</p>
+            <h6>Historial de ajustes</h6><div id="ap-historial">Cargando…</div>`,
+            async () => {
+                const datos = { tipo: el('tipo').value, monto: el('monto').value, nota: el('nota').value.trim() };
+                await api(ruta, 'POST', datos, `ajuste_${duenoResurtido()}_${id}`);
+            });
+        const historial = el('historial');
+        try {
+            const ajustes = await api(ruta);
+            historial.innerHTML = ajustes.map(a => `<div class="border-bottom py-2 small">
+                <strong>${a.tipo === 'suma' ? '+' : '−'}${pesos(a.monto)}</strong> ·
+                ${esc(fechaCorta(a.fecha.slice(0, 10)))} ${esc(a.fecha.slice(11, 16))}
+                <div>${esc(a.nota)}</div></div>`).join('') || 'Sin ajustes.';
+        } catch (error) { historial.textContent = error.message; }
+    };
+
+    el('productos').onclick = async () => {
+        const ruta = `/${actual().id}/productos`;
+        const turno = solicitud;
+        el('productos').disabled = true;
+        try {
+            const catalogo = await api(ruta);
+            if (turno !== solicitud || !panel.open) return;
+            const productos = catalogo.map(p => ({
+                ...p, grupo: p.grupo || '', papeles: new Set(p.papel ? p.papel.split(',') : [])
+            }));
+            const listas = ['venta', 'compra'];
+            abrir('Productos', `
+                <p class="small text-secondary">El mismo producto puede estar en ambas listas con un solo grupo.
+                Los cambios recalculan el apartado desde su fecha de inicio.</p>
+                <div class="ap-listas">${listas.map(papel => `<section>
+                    <label class="fw-semibold">${papel === 'venta' ? 'Se venden' : 'Se compran'}
+                    <input class="form-control my-1" type="search" id="ap-buscar-${papel}" placeholder="Nombre o código"></label>
+                    <div class="ap-lista" id="ap-lista-${papel}"></div>
+                </section>`).join('')}</div>`, async () => {
+                const filas = productos.filter(p => p.papeles.size).map(p => ({
+                    id_producto: p.id_producto, grupo: p.grupo.trim(), papeles: [...p.papeles]
+                }));
+                const falta = productos.find(p => p.papeles.size && !p.grupo.trim());
+                if (falta) throw new Error('Escribe el grupo de ' + falta.nombre_producto);
+                await api(ruta, 'PUT', filas);
+            });
+            const porId = new Map(productos.map(p => [p.id_producto, p]));
+            for (const papel of listas) {
+                const lista = el('lista-' + papel), buscar = el('buscar-' + papel);
+                const orden = [...productos].sort((a, b) => b.papeles.has(papel) - a.papeles.has(papel));
+                function dibujar(limite = 50) {
+                    const q = buscar.value.trim().toLowerCase();
+                    const filtrados = orden.filter(p => p.nombre_producto.toLowerCase().includes(q)
+                        || (p.codigo_barras || '').includes(q));
+                    lista.innerHTML = filtrados.slice(0, limite).map(p => {
+                        const marcado = p.papeles.has(papel);
+                        return `<div class="ap-producto" data-id="${p.id_producto}">
+                            <label><input type="checkbox" ${marcado ? 'checked' : ''}> ${esc(p.nombre_producto)}
+                                <small class="text-secondary">${esc(p.codigo_barras)}</small></label>
+                            <input type="text" class="form-control" maxlength="80" placeholder="Grupo"
+                                aria-label="Grupo de ${esc(p.nombre_producto)}" value="${esc(p.grupo)}" ${marcado ? '' : 'hidden'}>
+                        </div>`;
+                    }).join('') || '<p class="small text-secondary">Sin productos disponibles.</p>';
+                    if (filtrados.length > limite) {
+                        const mas = document.createElement('button');
+                        mas.type = 'button';
+                        mas.className = 'btn btn-link w-100';
+                        mas.textContent = 'Ver más productos';
+                        mas.onclick = () => dibujar(limite + 50);
+                        lista.append(mas);
+                    }
+                }
+                buscar.oninput = () => dibujar();
+                lista.oninput = e => {
+                    const fila = e.target.closest('.ap-producto');
+                    const p = porId.get(Number(fila.dataset.id));
+                    if (e.target.type === 'checkbox') {
+                        if (e.target.checked) p.papeles.add(papel);
+                        else p.papeles.delete(papel);
+                        fila.querySelector('input[type=text]').hidden = !e.target.checked;
+                    } else {
+                        p.grupo = e.target.value;
+                        const otra = papel === 'venta' ? 'compra' : 'venta';
+                        const campo = el('lista-' + otra).querySelector(`[data-id="${p.id_producto}"] input[type=text]`);
+                        if (campo) campo.value = p.grupo;
+                    }
+                };
+                dibujar();
+            }
+        } catch (error) { mostrarError(error.message); }
+        finally { el('productos').disabled = false; }
+    };
+
+    panel.ontoggle = () => { if (panel.open) cargar(); };
+    return () => {
+        panel.hidden = !['dueno', 'superadmin'].includes(rolDelToken());
+        if (!panel.hidden && panel.open) cargar();
+    };
+})();

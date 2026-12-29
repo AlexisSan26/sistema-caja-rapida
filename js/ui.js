@@ -41,7 +41,7 @@ function irA(pantalla) {
     if (pantalla === 'fiados') cargarClientes();
     if (pantalla === 'historial') cargarHistorial();
     if (pantalla === 'entradas') cargarEntradas();
-    if (pantalla === 'reportes') { cargarReporteProductos(); cargarResumenDashboardTurno(); }
+    if (pantalla === 'reportes') { cargarReporteProductos(); cargarResumenDashboardTurno(); iniciarApartados(); }
     if (pantalla === 'config') cargarConfiguracionTicket();
     if (pantalla === 'caja') setTimeout(() => enfocarProducto(document.getElementById("tipo").value === "RETIRO"), 100);
 }
