@@ -27,6 +27,7 @@ const iniciarApartados = (() => {
         const json = await respuesta.json();
         if (!respuesta.ok) {
             if (operacion && respuesta.status < 500) liberarClaveIdempotente(operacion);
+            if (respuesta.status === 429) throw new Error('Demasiados intentos. Espera un minuto y vuelve a intentarlo.');
             throw new Error(typeof json.detail === 'string' ? json.detail : 'Revisa los datos e intenta de nuevo.');
         }
         if (operacion) liberarClaveIdempotente(operacion);
@@ -157,15 +158,19 @@ const iniciarApartados = (() => {
         reporte();
     };
 
-    function abrir(titulo, html, accion) {
+    function abrir(titulo, html, accion, eliminar = false) {
         guardar = accion;
         el('titulo').textContent = titulo;
         el('campos').innerHTML = html;
         el('error').textContent = '';
+        el('guardar').textContent = eliminar ? 'Eliminar apartado' : 'Guardar';
+        el('guardar').classList.toggle('btn-danger', eliminar);
+        el('guardar').classList.toggle('btn-success', !eliminar);
         dialogo.classList.toggle('ap-catalogo', titulo === 'Productos');
         dialogo.showModal();
     }
 
+    dialogo.onclose = () => { if (el('clave')) el('clave').value = ''; };
     el('cancelar').onclick = () => dialogo.close();
     dialogo.oncancel = e => { if (enviando) e.preventDefault(); };
     el('form').onkeydown = e => {
@@ -189,14 +194,39 @@ const iniciarApartados = (() => {
         }
     };
 
-    el('crear').onclick = () => abrir('Crear apartado', `
-        <label>Nombre<input class="form-control" id="ap-nombre" required maxlength="100" placeholder="Ej. Cigarros y Time"></label>
-        <label>Fecha de inicio<input class="form-control" type="date" id="ap-inicio" min="1000-01-01" max="${hoy}" value="${hoy}" required></label>
-        <label>Saldo inicial ($)<input class="form-control" id="ap-inicial" type="number" step="0.01" value="0" required></label>`,
-        async () => {
-            const datos = { nombre: el('nombre').value.trim(), fecha_inicio: el('inicio').value, saldo_inicial: el('inicial').value };
-            return (await api('', 'POST', datos, 'apartado_' + duenoResurtido())).id;
-        });
+    const camposApartado = (a = {}) => `
+        <label>Nombre<input class="form-control" id="ap-nombre" required maxlength="100" placeholder="Ej. Cigarros y Time" value="${esc(a.nombre)}"></label>
+        <label>Fecha de inicio<input class="form-control" type="date" id="ap-inicio" min="1000-01-01" max="${hoy}" value="${esc(a.fecha_inicio || hoy)}" required></label>
+        <label>Saldo inicial ($)<input class="form-control" id="ap-inicial" type="number" step="0.01" value="${esc(a.saldo_inicial ?? 0)}" required></label>`;
+    const datosApartado = () => ({
+        nombre: el('nombre').value.trim(), fecha_inicio: el('inicio').value, saldo_inicial: el('inicial').value
+    });
+    el('crear').onclick = () => abrir('Crear apartado', camposApartado(), async () => {
+        return (await api('', 'POST', datosApartado(), 'apartado_' + duenoResurtido())).id;
+    });
+
+    function confirmarCambio(eliminar) {
+        const a = actual();
+        const accion = eliminar ? 'Eliminar' : 'Editar';
+        const campos = eliminar ? `
+            <p>¿Eliminar <strong>${esc(a.nombre)}</strong>?</p>
+            <p class="alert alert-danger">Se borrarán sus ajustes y se liberarán sus productos. Esta acción es irreversible.</p>
+            <p class="small">Se conservan el catálogo, las ventas y las entradas de mercancía.</p>`
+            : camposApartado(a) + `<p class="small text-secondary mt-2">El saldo se recalculará desde la fecha elegida. Los ajustes anteriores se conservarán, pero quedarán fuera del cálculo.</p>`;
+        abrir(accion + ' apartado', campos + `
+            <label>Contraseña del superadmin
+                <input class="form-control" type="password" id="ap-clave" autocomplete="off" required>
+            </label>`, async () => {
+            const cuerpo = { password_superadmin: el('clave').value };
+            el('clave').value = '';
+            if (!eliminar) cuerpo.datos = datosApartado();
+            await api(`/${a.id}`, eliminar ? 'DELETE' : 'PUT', cuerpo,
+                `apartado_${accion}_${duenoResurtido()}_${a.id}`);
+            return a.id;
+        }, eliminar);
+    }
+    el('editar').onclick = () => confirmarCambio(false);
+    el('eliminar').onclick = () => confirmarCambio(true);
 
     el('ajustar').onclick = async () => {
         const id = actual().id, ruta = `/${id}/ajustes`;

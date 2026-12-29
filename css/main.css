@@ -221,6 +221,8 @@ body.es-cajero .solo-cajero { display:block; }
 #ap-panel summary { padding:1rem; font-weight:700; color:#165541; font-size:1.1rem; }
 #ap-panel :is(input, select) { min-width:0; }
 #ap-panel :is(button, input:not([type=checkbox]), select) { min-height:44px; }
+#ap-panel .ap-acciones { display:flex; justify-content:flex-end; gap:.75rem; }
+#ap-panel .ap-acciones button { padding-inline:.25rem; font-size:.9rem; }
 #ap-panel .ap-saldo { background:#17493f; color:#fff; padding:1rem; border-radius:10px; }
 #ap-panel .ap-saldo small { color:#cfede2; }
 #ap-anio { flex:0 0 5.4rem; padding-left:.45rem; padding-right:1.5rem; }
