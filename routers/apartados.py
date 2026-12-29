@@ -4,10 +4,11 @@ from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Request
 from mysql.connector import IntegrityError
+from pydantic import SecretStr
 
-from auth import get_current_user
+from auth import get_current_user, limiter, pwd_context
 from database import conectar_bd
 from helpers import _idem_guardar, _idem_huella, _idem_reservar, _require_dueno
 from models import AjusteApartado, ApartadoNuevo, ProductoApartado, TokenData
@@ -68,6 +69,71 @@ def crear_apartado(datos: ApartadoNuevo, user: TokenData = Depends(get_current_u
             VALUES (%s, %s, %s, %s)
         """, (user.id_tienda, datos.nombre.strip(), datos.fecha_inicio, datos.saldo_inicial))
         respuesta = {"id": cursor.lastrowid}
+        _idem_guardar(cursor, user.id_tienda, idempotency_key, respuesta, huella)
+        return respuesta
+
+
+_limite_confirmacion = limiter.shared_limit("5/minute", scope="confirmacion_apartados")
+
+
+def _confirmar_superadmin(cursor, password: SecretStr):
+    # La cuenta de autorización es global. La tienda de la operación sigue siendo la de la sesión.
+    cursor.execute("""
+        SELECT u.password_hash FROM usuarios u
+        JOIN tiendas t ON t.id_tienda = u.id_tienda AND t.activa = 1
+        WHERE u.username = 'admin3' AND u.rol = 'superadmin' AND u.activo = 1
+        FOR SHARE
+    """)
+    admin = cursor.fetchone()
+    clave = password.get_secret_value()
+    try:
+        autorizado = admin and clave and pwd_context.verify(clave, admin["password_hash"])
+    except ValueError:
+        autorizado = False
+    if not autorizado:
+        raise HTTPException(403, "No se pudo confirmar la contraseña del superadmin.")
+
+
+@router.put("/{id_apartado}")
+@_limite_confirmacion
+def editar_apartado(request: Request, id_apartado: int, datos: ApartadoNuevo,
+                    password_superadmin: SecretStr = Body(embed=True),
+                    user: TokenData = Depends(get_current_user),
+                    idempotency_key: str | None = Header(default=None, min_length=1, max_length=64)):
+    with _cursor(user) as cursor:
+        huella = _idem_huella({"id": id_apartado, "usuario": user.id_usuario, **datos.model_dump()})
+        previa = _idem_reservar(cursor, user.id_tienda, idempotency_key, "editar_apartado", huella)
+        _confirmar_superadmin(cursor, password_superadmin)
+        if previa is not None:
+            return previa
+        apartado = _apartado(cursor, user.id_tienda, id_apartado, bloquear=True)
+        if datos.fecha_inicio > apartado["hoy"]:
+            raise HTTPException(422, "La fecha de inicio no puede ser futura")
+        cursor.execute("""
+            UPDATE apartados SET nombre = %s, fecha_inicio = %s, saldo_inicial = %s
+            WHERE id_tienda = %s AND id = %s
+        """, (datos.nombre.strip(), datos.fecha_inicio, datos.saldo_inicial, user.id_tienda, id_apartado))
+        respuesta = {"id": id_apartado}
+        _idem_guardar(cursor, user.id_tienda, idempotency_key, respuesta, huella)
+        return respuesta
+
+
+@router.delete("/{id_apartado}")
+@_limite_confirmacion
+def eliminar_apartado(request: Request, id_apartado: int,
+                      password_superadmin: SecretStr = Body(embed=True),
+                      user: TokenData = Depends(get_current_user),
+                      idempotency_key: str | None = Header(default=None, min_length=1, max_length=64)):
+    with _cursor(user) as cursor:
+        huella = _idem_huella({"id": id_apartado, "usuario": user.id_usuario})
+        previa = _idem_reservar(cursor, user.id_tienda, idempotency_key, "eliminar_apartado", huella)
+        _confirmar_superadmin(cursor, password_superadmin)
+        if previa is not None:
+            return previa
+        _apartado(cursor, user.id_tienda, id_apartado, bloquear=True)
+        # La migración 005 elimina en cascada solo los ajustes y las asignaciones.
+        cursor.execute("DELETE FROM apartados WHERE id_tienda = %s AND id = %s", (user.id_tienda, id_apartado))
+        respuesta = {"ok": True}
         _idem_guardar(cursor, user.id_tienda, idempotency_key, respuesta, huella)
         return respuesta
 
