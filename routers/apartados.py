@@ -10,7 +10,7 @@ from mysql.connector import IntegrityError
 from auth import get_current_user
 from database import conectar_bd
 from helpers import _idem_guardar, _idem_huella, _idem_reservar, _require_dueno
-from models import ApartadoNuevo, ProductoApartado, TokenData
+from models import AjusteApartado, ApartadoNuevo, ProductoApartado, TokenData
 
 router = APIRouter(prefix="/apartados")
 
@@ -229,3 +229,34 @@ def reporte_apartado(id_apartado: int, filtro: Literal["dia", "semana", "mes"] =
         "grupos": [{"grupo": k, **_importes(*v)} for k, v in grupos.items()],
         "total": _importes(*total),
     }
+
+
+@router.get("/{id_apartado}/ajustes")
+def listar_ajustes(id_apartado: int, user: TokenData = Depends(get_current_user)):
+    with _cursor(user) as cursor:
+        apartado = _apartado(cursor, user.id_tienda, id_apartado)
+        cursor.execute("""
+            SELECT id, fecha, tipo, monto, nota FROM apartado_ajustes
+            WHERE id_tienda = %s AND id_apartado = %s
+              AND fecha >= %s AND fecha < %s
+            ORDER BY fecha DESC, id DESC
+        """, (user.id_tienda, id_apartado, apartado["fecha_inicio"], apartado["hoy"] + timedelta(days=1)))
+        return cursor.fetchall()
+
+
+@router.post("/{id_apartado}/ajustes")
+def crear_ajuste(id_apartado: int, datos: AjusteApartado, user: TokenData = Depends(get_current_user),
+                 idempotency_key: str = Header(min_length=1, max_length=64)):
+    with _cursor(user) as cursor:
+        huella = _idem_huella({"id_apartado": id_apartado, **datos.model_dump()})
+        previa = _idem_reservar(cursor, user.id_tienda, idempotency_key, "ajuste_apartado", huella)
+        if previa is not None:
+            return previa
+        _apartado(cursor, user.id_tienda, id_apartado)
+        cursor.execute("""
+            INSERT INTO apartado_ajustes (id_tienda, id_apartado, tipo, monto, nota)
+            VALUES (%s, %s, %s, %s, %s)
+        """, (user.id_tienda, id_apartado, datos.tipo, datos.monto, (datos.nota or "").strip() or None))
+        respuesta = {"id": cursor.lastrowid}
+        _idem_guardar(cursor, user.id_tienda, idempotency_key, respuesta, huella)
+        return respuesta

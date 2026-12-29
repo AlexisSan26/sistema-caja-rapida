@@ -214,3 +214,9 @@ class ProductoApartado(BaseModel):
     id_producto: int = Field(gt=0)
     grupo: str = Field(min_length=1, max_length=80, pattern=r"\S")
     papeles: set[Literal["venta", "compra"]] = Field(min_length=1)
+
+
+class AjusteApartado(BaseModel):
+    tipo: Literal["suma", "resta"]
+    monto: Decimal = Field(gt=0, max_digits=14, decimal_places=2)
+    nota: str | None = Field(default=None, max_length=200)
