@@ -2,6 +2,7 @@ import logging
 import uuid
 from fastapi import APIRouter, Depends, HTTPException, Header
 from database import conectar_bd
+from reparto_fiados import distribuir_abonos
 from auth import get_current_user
 from models import TokenData, ClienteNuevo, AbonoFiado, FiadoLote, LimiteCredito, NombreCliente
 from helpers import _idem_reservar, _idem_guardar, _idem_huella, _require_dueno
@@ -249,7 +250,7 @@ def agregar_fiado_lote(fiado: FiadoLote, user: TokenData = Depends(get_current_u
         cursor.execute("""
             SELECT cf.id_cuenta, c.limite_credito FROM cuentas_fiado cf
             JOIN clientes c ON c.id_cliente = cf.id_cliente
-            WHERE cf.id_cuenta = %s AND c.id_tienda = %s AND cf.estado = 'ABIERTA'
+            WHERE cf.id_cuenta = %s AND cf.id_tienda = c.id_tienda AND c.id_tienda = %s AND cf.estado = 'ABIERTA'
             FOR UPDATE
         """, (fiado.id_cuenta, user.id_tienda))
         fila_cuenta = cursor.fetchone()
@@ -287,15 +288,25 @@ def agregar_fiado_lote(fiado: FiadoLote, user: TokenData = Depends(get_current_u
                 VALUES (%s, %s, %s, %s, %s, %s)
             """, (fiado.id_cuenta, nombre_limpio, item.cantidad, item.precio, item.monto_real, user.id_tienda))
 
+            id_detalle = cursor.lastrowid
             if item.id_producto:
-                prod = (item.id_producto,)
+                cursor.execute("SELECT id_producto FROM productos WHERE id_producto = %s AND id_tienda = %s",
+                               (item.id_producto, user.id_tienda))
+                prod = cursor.fetchone()
+                if not prod:
+                    raise HTTPException(400, "Producto no válido para esta tienda")
             else:
                 cursor.execute("""
                     SELECT id_producto FROM productos
                     WHERE nombre_producto = %s AND activo = 1 AND id_tienda = %s
-                    LIMIT 1
+                    ORDER BY id_producto LIMIT 1
                 """, (nombre_limpio, user.id_tienda))
                 prod = cursor.fetchone()
+            cursor.execute("""
+                INSERT INTO fiado_partidas (id_tienda, id_detalle, id_producto, importe)
+                SELECT id_tienda, id_detalle, %s, COALESCE(monto_real, cantidad * precio)
+                FROM detalle_fiado WHERE id_tienda = %s AND id_detalle = %s
+            """, (prod[0] if prod else None, user.id_tienda, id_detalle))
             if prod:
                 cursor.execute("""
                     UPDATE productos SET stock_actual = stock_actual - %s
@@ -345,7 +356,7 @@ def registrar_abono(abono: AbonoFiado, user: TokenData = Depends(get_current_use
         cursor.execute("""
             SELECT cf.id_cuenta, c.nombre FROM cuentas_fiado cf
             JOIN clientes c ON c.id_cliente = cf.id_cliente
-            WHERE cf.id_cuenta = %s AND cf.id_tienda = %s
+            WHERE cf.id_cuenta = %s AND cf.id_tienda = %s AND c.id_tienda = cf.id_tienda
             FOR UPDATE
         """, (abono.id_cuenta, user.id_tienda))
         res = cursor.fetchone()
@@ -367,10 +378,13 @@ def registrar_abono(abono: AbonoFiado, user: TokenData = Depends(get_current_use
             "INSERT INTO abonos (id_cuenta, monto, nota, metodo_pago, id_tienda, id_lote) VALUES (%s, %s, %s, %s, %s, %s)",
             (abono.id_cuenta, abono.monto, abono.nota or None, abono.metodo_pago, user.id_tienda, id_lote)
         )
+        id_abono = cursor.lastrowid
         cursor.execute("""
-            INSERT INTO movimientos (id_turno, tipo_movimiento, producto, cantidad, precio_unitario, metodo_pago, id_tienda, id_lote)
-            VALUES (%s, 'COBRO_FIADO', %s, 1, %s, %s, %s, %s)
-        """, (abono.id_turno, f"Abono fiado — {nombre_cliente}", abono.monto, abono.metodo_pago, user.id_tienda, id_lote))
+            INSERT INTO movimientos (id_turno, tipo_movimiento, producto, cantidad, precio_unitario,
+                                     metodo_pago, id_tienda, id_lote, fecha_hora)
+            SELECT %s, 'COBRO_FIADO', %s, 1, monto, metodo_pago, id_tienda, id_lote, fecha_hora
+            FROM abonos WHERE id_tienda = %s AND id_abono = %s
+        """, (abono.id_turno, f"Abono fiado — {nombre_cliente}", user.id_tienda, id_abono))
 
         # Estos SELECTs ahora son seguros: nadie más puede modificar esta
         # cuenta hasta que el commit de abajo libere el FOR UPDATE lock.
@@ -395,6 +409,8 @@ def registrar_abono(abono: AbonoFiado, user: TokenData = Depends(get_current_use
             if saldo_previo <= 0:
                 raise HTTPException(status_code=400, detail="Esta cuenta no tiene saldo pendiente.")
             raise HTTPException(status_code=400, detail=f"El abono (${abono.monto:.2f}) es mayor al saldo pendiente (${saldo_previo:.2f}).")
+
+        distribuir_abonos(cursor, user.id_tienda, abono.id_cuenta, id_abono)
 
         if saldo_nuevo <= 0:  # <= 0 cubre también el caso de pago con cambio
             cursor.execute(

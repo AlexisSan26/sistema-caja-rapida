@@ -2,6 +2,7 @@ import uuid
 import logging
 from fastapi import APIRouter, Depends, HTTPException, Header
 from database import conectar_bd
+from reparto_fiados import distribuir_abonos
 from auth import get_current_user
 from models import TokenData, Movimiento, ActualizacionPrecio, VentaLote
 from helpers import _log, _idem_reservar, _idem_guardar, _idem_huella, _require_dueno
@@ -97,6 +98,15 @@ def _revertir_abono_de_lote(cursor, id_tienda: int, id_lote: str):
     abono = cursor.fetchone()
     if not abono:
         return
+    distribuir_abonos(cursor, id_tienda, abono["id_cuenta"])
+    cursor.execute("""
+        SELECT f.id_producto, r.monto FROM abono_partidas r
+        JOIN fiado_partidas f ON f.id_tienda = r.id_tienda AND f.id_partida = r.id_partida
+        WHERE r.id_tienda = %s AND r.id_abono = %s ORDER BY f.id_partida
+    """, (id_tienda, abono["id_abono"]))
+    partidas = cursor.fetchall()
+    cursor.execute("DELETE FROM abono_partidas WHERE id_tienda = %s AND id_abono = %s",
+                   (id_tienda, abono["id_abono"]))
     cursor.execute("DELETE FROM abonos WHERE id_abono = %s AND id_tienda = %s",
                    (abono["id_abono"], id_tienda))
     if abono["estado"] != "SALDADA":
@@ -117,6 +127,16 @@ def _revertir_abono_de_lote(cursor, id_tienda: int, id_lote: str):
         VALUES (%s, %s, 1, %s, %s)
     """, (abierta["id_cuenta"], f"Abono cancelado {abono['fecha_hora'].strftime('%d/%m')}",
           abono["monto"], id_tienda))
+    # Conservar el renglón visible «Abono cancelado» y sus productos por debajo.
+    id_detalle = cursor.lastrowid
+    residual = abono["monto"] - sum(p["monto"] for p in partidas)
+    if residual > 0:
+        partidas.append({"id_producto": None, "monto": residual})
+    if partidas:
+        cursor.executemany("""
+            INSERT INTO fiado_partidas (id_tienda, id_detalle, id_producto, importe)
+            VALUES (%s, %s, %s, %s)
+        """, [(id_tienda, id_detalle, p["id_producto"], p["monto"]) for p in partidas])
 
 
 @router.delete("/borrar_movimiento/{id_movimiento}")
