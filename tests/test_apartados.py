@@ -123,6 +123,7 @@ def test_saldo_metodos_merma_costos_fiados_y_ajustes(client, apartado, dos_tiend
     r = _ok(client.get(ruta + "/reporte", headers=h))
     # Solo la venta de $15 en efectivo y los $75 de fiado cobrados en efectivo.
     assert r["total"] == {"vendido": 90, "invertido": 21.25, "diferencia": 68.75}
+    assert r["desglose"][0]["productos"] == [{"id_producto": pid, "producto": "Time", **r["total"]}]
     assert r["saldo"] == 176
     assert r["sin_costo"] == r["sin_costo_periodo"] == 1
     anterior = _ok(client.get(ruta + "/reporte?fecha=2024-02-27", headers=h))
@@ -165,6 +166,7 @@ def test_limites_de_fechas_y_grupos(client, apartado, dos_tiendas):
     mes = _ok(client.get(url + "?filtro=mes&fecha=2024-02-01", headers=h))
     assert [f["vendido"] for f in mes["periodo"]] == [10, 0, 10]
     assert {f["grupo"]: f["diferencia"] for f in mes["grupos"]} == {"Time": 20, "Cigarros": -8}
+    _cuadrar_desglose(mes)
     todos = _ok(client.get(url + "?filtro=mes&fecha=2024-02-01&todos=true", headers=h))
     assert len(todos["periodo"]) == 11
     assert [f["diferencia"] for f in todos["periodo"]] == [12, 10] + [0] * 9
@@ -196,6 +198,8 @@ def test_venta_sin_referencia_prefiere_activo_y_menor_id_sin_duplicar(client, ap
         cn.commit()
     r = _ok(client.get(ruta + "/reporte", headers=h))
     assert {f["grupo"]: f["vendido"] for f in r["grupos"]} == {"Anterior": 8, "Primero": 10, "Segundo": 20}
+    assert {p["id_producto"]: p["vendido"] for p in r["desglose"][0]["productos"]} == {
+        archivado: 8, primero: 10, segundo: 20}
     assert r["total"]["vendido"] == 38
 
 
@@ -357,6 +361,7 @@ def test_abono_preferencial_un_movimiento_y_un_descuento(client, apartado, dos_t
     assert movs[0]["tipo_movimiento"] == "COBRO_FIADO" and movs[0]["total_movimiento"] == 100
     r = _ok(client.get(ruta + "/reporte", headers=h))
     assert {g["grupo"]: g["vendido"] for g in r["grupos"]} == {"Cigarros": 80, "Time": 20}
+    assert {p["id_producto"]: p["vendido"] for p in r["desglose"][0]["productos"]} == {cigarros: 80, time: 20}
     assert _pagar(client, a, cuenta, 60)["saldo_restante"] == 40
     _ok(client.post("/registrar_venta_lote", headers=h, json={"id_turno": a["id_turno"], "items": [
         {"producto": "Cigarros", "precio_unitario": 5, "id_producto": cigarros}
@@ -470,3 +475,75 @@ def test_fiado_previo_y_abono_manual_no_se_duplican(client, apartado, dos_tienda
     _pagar(client, a, cuenta, 20)
     r = _ok(client.get(ruta + "/reporte", headers=h))
     assert r["total"]["vendido"] == 20 and r["saldo"] == 150.25
+
+
+def _cuadrar_desglose(reporte):
+    from decimal import Decimal
+    for campo in ("vendido", "invertido", "diferencia"):
+        bloques = reporte["desglose"]
+        assert sum(Decimal(str(b["total"][campo])) for b in bloques) == Decimal(str(reporte["total"][campo]))
+        for b in bloques:
+            assert sum(Decimal(str(p[campo])) for p in b["productos"]) == Decimal(str(b["total"][campo]))
+
+
+def test_desglose_inversion_compartida_y_compras_propias(client, apartado, dos_tiendas):
+    ruta, h, time = apartado
+    a = dos_tiendas["a"]
+    suelto = _producto(client, a, "Cigarro suelto")
+    otro = _producto(client, a, "Cigarro extra")
+    cajetilla = _producto(client, a, "Cajetilla")
+    caja = _producto(client, a, "Caja de Time")
+    productos = [_asignar(time, papeles=["venta"]), _asignar(caja, papeles=["compra"]),
+                 _asignar(suelto, "Tabaco"), _asignar(cajetilla, "Tabaco", ["compra"])]
+    _ok(client.put(ruta + "/productos", headers=h, json=productos))
+    _ok(client.post("/entrada_mercancia_lote", headers=h, json={"items": [
+        {"id_producto": cajetilla, "cantidad": 3, "precio_costo": 100},
+        {"id_producto": caja, "cantidad": 2, "precio_costo": 25},
+        {"id_producto": suelto, "cantidad": 1, "precio_costo": 10}
+    ]}))
+    r = _ok(client.get(ruta + "/reporte", headers=h))
+    _cuadrar_desglose(r)
+    assert {p["producto"]: p["invertido"] for p in r["desglose"][0]["productos"]} == {
+        "Time": 50, "Cigarro suelto": 310}
+    productos.append(_asignar(otro, "Tabaco", ["venta"]))
+    _ok(client.put(ruta + "/productos", headers=h, json=productos))
+    nuevo = _ok(client.get(ruta + "/reporte", headers=h))
+    _cuadrar_desglose(nuevo)
+    assert nuevo["saldo"] == r["saldo"] and nuevo["total"] == r["total"]
+    assert {p["producto"]: p["invertido"] for p in nuevo["desglose"][0]["productos"]} == {
+        "Time": 50, "Cigarro suelto": 10, "Cigarro extra": 0, "Inversión compartida": 300}
+
+
+def test_desglose_por_dia_semana_y_mes_con_limites(client, apartado, dos_tiendas):
+    from database import conectar_bd
+    ruta, h, pid = apartado
+    a = dos_tiendas["a"]
+    with conectar_bd() as cn, cn.cursor() as cur:
+        cur.execute("UPDATE apartados SET fecha_cierre = '2024-03-12' WHERE id_tienda = %s", (a["id_tienda"],))
+        for fecha in ("2024-02-27", "2024-03-03", "2024-03-04", "2024-03-12", "2024-03-13"):
+            cur.execute("""
+                INSERT INTO movimientos (id_tienda, id_turno, tipo_movimiento, fecha_hora,
+                                         id_producto_ref, producto, precio_unitario)
+                VALUES (%s, %s, 'VENTA', %s, %s, 'Nombre viejo', 10)
+            """, (a["id_tienda"], a["id_turno"], fecha, pid))
+            cur.execute("""
+                INSERT INTO entradas_mercancia (id_tienda, id_producto, fecha_entrada, cantidad, precio_costo)
+                VALUES (%s, %s, %s, 0.5, 1.01)
+            """, (a["id_tienda"], pid, fecha))
+        cn.commit()
+
+    def reporte(filtro, fecha, todos=False):
+        r = _ok(client.get(ruta + "/reporte", headers=h, params={"filtro": filtro, "fecha": fecha, "todos": todos}))
+        _cuadrar_desglose(r)
+        assert r["saldo"] == 138.23
+        assert all(b["productos"][0]["producto"] == "Time" for b in r["desglose"])
+        return [(b["desde"], b["hasta"], b["total"]["vendido"]) for b in r["desglose"]]
+
+    assert reporte("dia", "2024-03-03") == [("2024-03-03", "2024-03-03", 10)]
+    semana = reporte("semana", "2024-02-29")
+    assert len(semana) == 6 and [x[2] for x in semana] == [10, 0, 0, 0, 0, 10]
+    assert reporte("mes", "2024-03-01") == [
+        ("2024-03-01", "2024-03-03", 10), ("2024-03-04", "2024-03-10", 10),
+        ("2024-03-11", "2024-03-12", 10)]
+    assert reporte("mes", "2024-01-01", True) == [
+        ("2024-02-27", "2024-02-29", 10), ("2024-03-01", "2024-03-12", 30)]
