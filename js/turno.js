@@ -208,6 +208,40 @@ function agruparMovimientos(movimientos) {
     return [...grupos.values()];
 }
 
+function tarjetasMovimientosHTML(grupos, { interactivo = false } = {}) {
+    return grupos.map(g => {
+        const esVenta = g.tipo === 'VENTA';
+        const total = g.items.reduce((suma, m) => suma + Number(m.total_movimiento), 0);
+        const metodo = esVenta || g.tipo === 'COBRO_FIADO' ? badgeMetodoPago(g.metodo_pago) : '';
+        const accion = interactivo
+            ? ` data-clave="${esc(g.clave)}" onclick="abrirMenuMovimiento(this.dataset.clave)"`
+            : '';
+
+        let filas = '';
+        let detalle;
+        if (esVenta) {
+            filas = g.items.map(m => `
+                <div class="mov-item">
+                    <span>${m.cantidad} x ${esc(m.producto)}</span>
+                    <span>$${Number(m.total_movimiento).toFixed(2)}</span>
+                </div>`).join("");
+            const unidades = g.items.reduce((suma, m) => suma + Number(m.cantidad), 0);
+            detalle = `<span>${unidades} unidad${unidades === 1 ? '' : 'es'}</span>`;
+        } else {
+            detalle = `<span class="mov-desc-normal">${descripcionMovimiento(g)}</span>`;
+        }
+
+        return `<div class="mov-card${claseTipo(g.tipo)}"${accion}>
+            <div class="mov-header">
+                <span>${badgeTipo(g.tipo)} &nbsp; ${g.hora || '--:--'}</span>
+                <span>${metodo}</span>
+            </div>
+            ${filas}
+            <div class="mov-footer">${detalle}<span>Total: $${total.toFixed(2)}</span></div>
+        </div>`;
+    }).join("");
+}
+
 async function actualizarLista() {
     if (!idTurnoActual) return;
     try {
@@ -223,42 +257,6 @@ async function actualizarLista() {
         idsEnTabla = nuevosIds;
         gruposMovimientosActual = agruparMovimientos(movimientos);
 
-        cuerpo.innerHTML = gruposMovimientosActual.map(g => {
-            const total = g.items.reduce((acc, m) => acc + m.total_movimiento, 0);
-            const totalUnidades = g.items.reduce((acc, m) => acc + parseFloat(m.cantidad), 0);
-            const esVenta = g.tipo === 'VENTA';
-            const filas = esVenta ? g.items.map(m => `
-                <div class="mov-item">
-                    <span>${m.cantidad} x ${esc(m.producto)}</span>
-                    <span>$${m.total_movimiento.toFixed(2)}</span>
-                </div>`).join("") : `<div class="mov-item"><span>${descripcionMovimiento(g)}</span></div>`;
-            const infoDerecha = esVenta ? badgeMetodoPago(g.metodo_pago) : '';
-            const claseExtra = claseTipo(g.tipo);
-            const pie = esVenta
-                ? `<span>${totalUnidades} unidad${totalUnidades == 1 ? '' : 'es'}</span><span>Total: $${total.toFixed(2)}</span>`
-                : `<span></span><span>Total: $${total.toFixed(2)}</span>`;
-
-            if (!esVenta) {
-                const infoDerechaMov = g.tipo === 'COBRO_FIADO' ? badgeMetodoPago(g.metodo_pago) : '';
-                return `<div class="mov-card${claseExtra}" data-clave="${g.clave}" onclick="abrirMenuMovimiento('${g.clave}')">
-                    <div class="mov-header">
-                        <span>${badgeTipo(g.tipo)} &nbsp; ${g.hora || '--:--'}</span>
-                        <span>${infoDerechaMov}</span>
-                    </div>
-                    <div class="mov-footer">
-                        <span class="mov-desc-normal">${descripcionMovimiento(g)}</span><span>Total: $${total.toFixed(2)}</span>
-                    </div>
-                </div>`;
-            }
-
-            return `<div class="mov-card${claseExtra}" data-clave="${g.clave}" onclick="abrirMenuMovimiento('${g.clave}')">
-                <div class="mov-header">
-                    <span>${badgeTipo(g.tipo)} &nbsp; ${g.hora || '--:--'}</span>
-                    <span>${infoDerecha}</span>
-                </div>
-                ${filas}
-                <div class="mov-footer">${pie}</div>
-            </div>`;
-        }).join("");
+        cuerpo.innerHTML = tarjetasMovimientosHTML(gruposMovimientosActual, { interactivo: true });
     } catch (e) { mostrarError(); }
 }

@@ -94,40 +94,18 @@ async function verDetalleHistorial(idTurno) {
         if (!resResumen._cached) cacheResumenes[idTurno] = datos;
         const movimientos = await resMov.json();
 
-        const tablaHTML = `
-            <div class="mt-3">
-                <div class="fw-bold text-secondary mb-2" style="font-size:.8rem;text-transform:uppercase;letter-spacing:.5px;">Movimientos del turno</div>
-                <div style="border:1px solid #dee2e6;border-radius:8px;overflow:hidden;">
-                    <table class="table table-sm mb-0">
-                        <thead class="table-light">
-                            <tr>
-                                <th style="width:50px;">Hora</th>
-                                <th>Producto</th>
-                                <th class="text-center" style="width:45px;">Cant</th>
-                                <th class="text-center" style="width:75px;">Total</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${movimientos.map(m => {
-                                let badge = '';
-                                if (m.tipo_movimiento === 'VENTA') badge = '<span class="badge bg-success me-1">Venta</span>';
-                                else if (m.tipo_movimiento === 'RETIRO') badge = '<span class="badge bg-danger me-1">Retiro</span>';
-                                else if (m.tipo_movimiento === 'COBRO_FIADO') badge = '<span class="badge bg-warning text-dark me-1">Abono</span>';
-                                else if (m.tipo_movimiento === 'FONDO_CAJA') badge = '<span class="badge bg-primary me-1">Fondo</span>';
-
-                                return `<tr>
-                                    <td style="font-size:.8rem;">${m.hora || '--'}</td>
-                                    <td style="font-size:.85rem;">${badge}${esc(m.producto) || '-'}</td>
-                                    <td class="text-center">${m.cantidad}</td>
-                                    <td class="text-center">$${parseFloat(m.total_movimiento).toFixed(2)}</td>
-                                </tr>`;
-                            }).join('')}
-                        </tbody>
-                    </table>
+        const tarjetas = tarjetasMovimientosHTML(agruparMovimientos(movimientos));
+        const listaHTML = `
+            <div class="card mt-3 mb-4 shadow-sm">
+                <div class="card-header bg-dark text-white text-center p-2">
+                    <h6 class="mb-0 text-white">Movimientos del Turno</h6>
+                </div>
+                <div class="card-body p-2 tabla-scroll" style="max-height:340px;">
+                    ${tarjetas || '<p class="text-center text-muted mb-0">Sin movimientos en este turno.</p>'}
                 </div>
             </div>`;
 
-        document.getElementById("detalle-historial").innerHTML = construirTicketHTML(datos, idTurno) + tablaHTML;
+        document.getElementById("detalle-historial").innerHTML = construirTicketHTML(datos, idTurno) + listaHTML;
     } catch (e) {
         document.getElementById("detalle-historial").innerHTML = "<p class='text-danger'>Error al cargar el resumen.</p>";
     }
