@@ -274,9 +274,19 @@ const iniciarApartados = (() => {
                 ...p, grupo: p.grupo || '', papeles: new Set(p.papel ? p.papel.split(',') : [])
             }));
             const listas = ['venta', 'compra'];
+            const grupos = [...new Set(productos.map(p => p.grupo).filter(Boolean))];
+            let creando = null;
             abrir('Productos', `
                 <p class="small text-secondary">El mismo producto puede estar en ambas listas con un solo grupo.
                 Los cambios recalculan el apartado desde su fecha de inicio.</p>
+                <div id="ap-nuevo-grupo" class="mb-2" hidden>
+                    <label for="ap-nombre-grupo" id="ap-etiqueta-grupo"></label>
+                    <div class="d-flex gap-1">
+                        <input id="ap-nombre-grupo" class="form-control" maxlength="80" placeholder="Nombre del grupo">
+                        <button type="button" class="btn btn-success" id="ap-agregar-grupo">Crear</button>
+                        <button type="button" class="btn btn-light" id="ap-omitir-grupo">Cancelar</button>
+                    </div>
+                </div>
                 <div class="ap-listas">${listas.map(papel => `<section>
                     <label class="fw-semibold">${papel === 'venta' ? 'Se venden' : 'Se compran'}
                     <input class="form-control my-1" type="search" id="ap-buscar-${papel}" placeholder="Nombre o código"></label>
@@ -286,10 +296,53 @@ const iniciarApartados = (() => {
                     id_producto: p.id_producto, grupo: p.grupo.trim(), papeles: [...p.papeles]
                 }));
                 const falta = productos.find(p => p.papeles.size && !p.grupo.trim());
-                if (falta) throw new Error('Escribe el grupo de ' + falta.nombre_producto);
+                if (falta) throw new Error('Selecciona el grupo de ' + falta.nombre_producto);
                 await api(ruta, 'PUT', filas);
             });
             const porId = new Map(productos.map(p => [p.id_producto, p]));
+            const nombreGrupo = el('nombre-grupo');
+            function opciones() {
+                return '<option value="" disabled>Selecciona un grupo</option>'
+                    + grupos.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('')
+                    + '<option value="" data-crear>＋ Crear nuevo grupo</option>';
+            }
+            function actualizarGrupos(contenedor = el('campos')) {
+                const html = opciones();
+                contenedor.querySelectorAll('.ap-producto select').forEach(campo => {
+                    campo.innerHTML = html;
+                    campo.value = porId.get(Number(campo.closest('.ap-producto').dataset.id)).grupo;
+                });
+            }
+            function cerrarGrupo() {
+                nombreGrupo.setCustomValidity('');
+                el('nuevo-grupo').hidden = true;
+                el('guardar').disabled = false;
+                el('campos').querySelector('.ap-listas').inert = false;
+                creando.focus();
+                creando = null;
+            }
+            el('omitir-grupo').onclick = cerrarGrupo;
+            el('agregar-grupo').onclick = () => {
+                const nombre = nombreGrupo.value.trim();
+                if (!nombre) {
+                    nombreGrupo.setCustomValidity('Escribe el nombre del grupo');
+                    nombreGrupo.reportValidity();
+                    return;
+                }
+                const existente = grupos.find(g => g.localeCompare(nombre, 'es', { sensitivity: 'accent' }) === 0);
+                if (!existente) grupos.push(nombre);
+                porId.get(Number(creando.closest('.ap-producto').dataset.id)).grupo = existente || nombre;
+                actualizarGrupos();
+                cerrarGrupo();
+            };
+            nombreGrupo.oninput = () => nombreGrupo.setCustomValidity('');
+            nombreGrupo.onkeydown = e => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    el('agregar-grupo').click();
+                }
+            };
+            dialogo.addEventListener('close', () => { el('guardar').disabled = false; }, { once: true });
             for (const papel of listas) {
                 const lista = el('lista-' + papel), buscar = el('buscar-' + papel);
                 const orden = [...productos].sort((a, b) => b.papeles.has(papel) - a.papeles.has(papel));
@@ -302,10 +355,11 @@ const iniciarApartados = (() => {
                         return `<div class="ap-producto" data-id="${p.id_producto}">
                             <label><input type="checkbox" ${marcado ? 'checked' : ''}> ${esc(p.nombre_producto)}
                                 <small class="text-secondary">${esc(p.codigo_barras)}</small></label>
-                            <input type="text" class="form-control" maxlength="80" placeholder="Grupo"
-                                aria-label="Grupo de ${esc(p.nombre_producto)}" value="${esc(p.grupo)}" ${marcado ? '' : 'hidden'}>
+                            <select class="form-select" aria-label="Grupo de ${esc(p.nombre_producto)}"
+                                ${marcado ? '' : 'hidden'}></select>
                         </div>`;
                     }).join('') || '<p class="small text-secondary">Sin productos disponibles.</p>';
+                    actualizarGrupos(lista);
                     if (filtrados.length > limite) {
                         const mas = document.createElement('button');
                         mas.type = 'button';
@@ -316,17 +370,27 @@ const iniciarApartados = (() => {
                     }
                 }
                 buscar.oninput = () => dibujar();
-                lista.oninput = e => {
+                lista.onchange = e => {
                     const fila = e.target.closest('.ap-producto');
                     const p = porId.get(Number(fila.dataset.id));
                     if (e.target.type === 'checkbox') {
                         if (e.target.checked) p.papeles.add(papel);
                         else p.papeles.delete(papel);
-                        fila.querySelector('input[type=text]').hidden = !e.target.checked;
+                        fila.querySelector('select').hidden = !e.target.checked;
+                    } else if (e.target.selectedOptions[0].hasAttribute('data-crear')) {
+                        creando = e.target;
+                        creando.value = p.grupo;
+                        el('etiqueta-grupo').textContent = 'Nuevo grupo para ' + p.nombre_producto;
+                        el('nuevo-grupo').hidden = false;
+                        el('guardar').disabled = true;
+                        el('campos').querySelector('.ap-listas').inert = true;
+                        nombreGrupo.value = '';
+                        nombreGrupo.setCustomValidity('');
+                        nombreGrupo.focus();
                     } else {
                         p.grupo = e.target.value;
                         const otra = papel === 'venta' ? 'compra' : 'venta';
-                        const campo = el('lista-' + otra).querySelector(`[data-id="${p.id_producto}"] input[type=text]`);
+                        const campo = el('lista-' + otra).querySelector(`[data-id="${p.id_producto}"] select`);
                         if (campo) campo.value = p.grupo;
                     }
                 };
