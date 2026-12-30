@@ -258,6 +258,66 @@ def _importes(venta, compra):
     return {"vendido": pesos(venta), "invertido": pesos(compra), "diferencia": pesos(venta - compra)}
 
 
+def _desglose_productos(catalogo, filas, desde, hasta, filtro, todos):
+    nombres = {}
+    ventas_por_grupo = {}
+    for p in catalogo:
+        if p["venta"]:
+            nombres[p["id_producto"]] = p["nombre_producto"]
+            ventas_por_grupo.setdefault(p["grupo"], []).append(p["id_producto"])
+
+    def inicio_bloque(dia):
+        if todos:
+            return max(desde, dia.replace(day=1))
+        if filtro == "mes":
+            return max(desde, dia - timedelta(days=dia.weekday()))
+        return dia
+
+    bloques = {}
+    for n in range((hasta - desde).days + 1):
+        dia = desde + timedelta(days=n)
+        bloques.setdefault(inicio_bloque(dia), {})
+
+    for fila in filas:
+        if fila["dia_periodo"] is None:
+            continue
+        producto = fila["id_producto"]
+        if producto not in nombres:
+            # Solo atribuir una compra de otro producto si hay un único destino.
+            destinos = ventas_por_grupo.get(fila["grupo"], [])
+            producto = destinos[0] if len(destinos) == 1 else None
+        importes = bloques[inicio_bloque(fila["dia_periodo"])]
+        par = importes.setdefault(producto, [Decimal(0), Decimal(0)])
+        par[0] += fila["vendido"]
+        par[1] += fila["invertido"]
+
+    desglose = []
+    inicios = list(bloques)
+    # Las compras de granel pueden tener fracciones de centavo. Redondear
+    # el acumulado mantiene la suma de los renglones igual al total del filtro.
+    acumulado = redondeado = Decimal(0)
+    for i, inicio in enumerate(inicios):
+        fin = inicios[i + 1] - timedelta(days=1) if i + 1 < len(inicios) else hasta
+        importes = bloques[inicio]
+        productos = []
+        venta_bloque = compra_bloque = Decimal(0)
+        renglones = list(nombres.items())
+        if None in importes:
+            renglones.append((None, "Inversión compartida"))
+        for pid, nombre in renglones:
+            venta, compra = importes.get(pid, (Decimal(0), Decimal(0)))
+            acumulado += compra
+            anterior = redondeado
+            redondeado = acumulado.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            compra = redondeado - anterior
+            venta_bloque += venta
+            compra_bloque += compra
+            productos.append({"id_producto": pid, "producto": nombre, **_importes(venta, compra)})
+        desglose.append({"desde": inicio, "hasta": fin, "productos": productos,
+                         "total": _importes(venta_bloque, compra_bloque)})
+    return desglose
+
+
 @router.get("/{id_apartado}/reporte")
 def reporte_apartado(id_apartado: int, filtro: Literal["dia", "semana", "mes"] = "dia",
                      fecha: date | None = None, todos: bool = False,
@@ -272,18 +332,22 @@ def reporte_apartado(id_apartado: int, filtro: Literal["dia", "semana", "mes"] =
         desde, hasta = _periodo(fecha, filtro, todos, inicio, hoy)
         fin = hoy + timedelta(days=1)
         cursor.execute("""
-            SELECT DISTINCT grupo COLLATE utf8mb4_bin AS grupo FROM apartado_productos
-            WHERE id_tienda = %s AND id_apartado = %s ORDER BY grupo
+            SELECT ap.id_producto, ap.grupo, FIND_IN_SET('venta', ap.papel) AS venta, p.nombre_producto
+            FROM apartado_productos ap
+            JOIN productos p ON p.id_tienda = ap.id_tienda AND p.id_producto = ap.id_producto
+            WHERE ap.id_tienda = %s AND ap.id_apartado = %s
+            ORDER BY p.nombre_producto, ap.id_producto
         """, (tienda, id_apartado))
-        grupos = {r["grupo"]: [Decimal(0), Decimal(0)] for r in cursor.fetchall()}
+        catalogo = cursor.fetchall()
+        grupos = {g: [Decimal(0), Decimal(0)] for g in sorted({r["grupo"] for r in catalogo})}
 
-        # Las filas fuera del filtro se condensan en un solo acumulado por grupo.
+        # Las filas fuera del filtro se condensan en un acumulado por producto.
         # No se cruzan las entradas con las ventas: cada movimiento se suma una vez.
         cursor.execute("""
-            SELECT IF(dia BETWEEN %s AND %s, dia, NULL) AS dia_periodo, grupo,
+            SELECT IF(dia BETWEEN %s AND %s, dia, NULL) AS dia_periodo, grupo, id_producto,
                    SUM(venta) AS vendido, SUM(compra) AS invertido, SUM(sin_costo) AS faltantes
             FROM (
-                SELECT DATE(m.fecha_hora) AS dia, ap.grupo COLLATE utf8mb4_bin AS grupo,
+                SELECT DATE(m.fecha_hora) AS dia, ap.grupo COLLATE utf8mb4_bin AS grupo, ap.id_producto,
                        COALESCE(m.total_movimiento, 0) AS venta,
                        0 AS compra, 0 AS sin_costo
                 FROM movimientos m
@@ -301,7 +365,7 @@ def reporte_apartado(id_apartado: int, filtro: Literal["dia", "semana", "mes"] =
                   AND m.tipo_movimiento = 'VENTA' AND m.fecha_hora >= %s AND m.fecha_hora < %s
                   AND COALESCE(m.metodo_pago, 'efectivo') = 'efectivo'
                 UNION ALL
-                SELECT DATE(b.fecha_hora), ap.grupo, r.monto, 0, 0
+                SELECT DATE(b.fecha_hora), ap.grupo, ap.id_producto, r.monto, 0, 0
                 FROM abonos b
                 JOIN abono_partidas r ON r.id_tienda = b.id_tienda AND r.id_abono = b.id_abono
                 JOIN fiado_partidas f ON f.id_tienda = r.id_tienda AND f.id_partida = r.id_partida
@@ -310,14 +374,14 @@ def reporte_apartado(id_apartado: int, filtro: Literal["dia", "semana", "mes"] =
                   AND r.anterior = 0 AND COALESCE(b.metodo_pago, 'efectivo') = 'efectivo'
                   AND b.fecha_hora >= %s AND b.fecha_hora < %s
                 UNION ALL
-                SELECT DATE(e.fecha_entrada), ap.grupo, 0,
+                SELECT DATE(e.fecha_entrada), ap.grupo, ap.id_producto, 0,
                        e.cantidad * COALESCE(e.precio_costo, 0), e.precio_costo IS NULL
                 FROM entradas_mercancia e
                 JOIN apartado_productos ap ON ap.id_tienda = e.id_tienda AND ap.id_producto = e.id_producto
                 WHERE e.id_tienda = %s AND ap.id_apartado = %s AND FIND_IN_SET('compra', ap.papel)
                   AND e.cantidad > 0 AND e.fecha_entrada >= %s AND e.fecha_entrada < %s
             ) importes
-            GROUP BY dia_periodo, grupo
+            GROUP BY dia_periodo, grupo, id_producto
         """, (desde, hasta, tienda, tienda, id_apartado, inicio, fin,
               tienda, id_apartado, inicio, fin, tienda, id_apartado, inicio, fin))
         filas = cursor.fetchall()
@@ -354,7 +418,8 @@ def reporte_apartado(id_apartado: int, filtro: Literal["dia", "semana", "mes"] =
         "sin_costo": faltantes, "sin_costo_periodo": faltantes_periodo,
         "periodo": [{"fecha": k, **_importes(*v)} for k, v in dias.items()],
         "grupos": [{"grupo": k, **_importes(*v)} for k, v in grupos.items()],
-        "total": _importes(*total),
+        "desglose": _desglose_productos(catalogo, filas, desde, hasta, filtro, todos),
+        "total": _importes(total[0], total[1].quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)),
     }
 
 
