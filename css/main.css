@@ -232,7 +232,17 @@ body.es-cajero .solo-cajero { display:block; }
 #ap-panel :is(td, th) { padding:.6rem .35rem; border-bottom:1px solid #e4ebe7; }
 #ap-panel th:first-child { text-align:left; }
 #ap-panel thead { color:#53645f; font-size:.87rem; }
-#ap-panel tfoot { background:#edf7f2; font-weight:700; }
+#ap-panel .ap-periodo { background:#f4f6f6; cursor:pointer; }
+#ap-panel .ap-periodo th { padding-block:0; }
+#ap-panel .ap-periodo button { width:100%; padding:0; border:0; background:transparent; color:#27473f; text-align:left; font-weight:700; }
+#ap-panel .ap-periodo button::before { content:""; display:inline-block; margin:0 .6rem 0 .2rem; border:.32rem solid transparent; border-right:0; border-left:.45rem solid #376858; }
+#ap-panel .ap-periodo button[aria-expanded=true]::before { transform:rotate(90deg); }
+#ap-panel .ap-periodo:hover { background:#eaf0ee; }
+#ap-panel .ap-subtotal { background:#edf7f2; font-weight:700; }
+#ap-panel .ap-negativo { color:#b42334; }
+#ap-panel tfoot { background:#17493f; color:white; font-weight:700; }
+#ap-panel tfoot .ap-negativo { color:#ffbaba; }
+#ap-panel tbody[hidden], #ap-panel td[hidden] { display:none; }
 #ap-dialogo { width:min(460px, 96vw); max-height:92dvh; border:none; border-radius:14px; padding:1.2rem; }
 #ap-dialogo::backdrop { background:rgba(8,31,25,.48); }
 #ap-dialogo.ap-catalogo { width:min(880px, 96vw); }
@@ -242,10 +252,19 @@ body.es-cajero .solo-cajero { display:block; }
 #ap-campos .ap-producto { padding:.35rem .2rem; border-bottom:1px solid #e4ebe7; }
 #ap-campos .ap-producto label { margin:0; padding:.5rem 0; cursor:pointer; }
 #ap-campos .ap-producto input[type=checkbox] { width:1.15rem; height:1.15rem; vertical-align:middle; }
+#ap-campos .ap-producto select { min-height:44px; }
+#ap-nuevo-grupo input { min-width:0; flex:1; }
+#ap-nuevo-grupo button { white-space:nowrap; }
+#ap-etiqueta-grupo { overflow-wrap:anywhere; }
 #ap-historial { max-height:27dvh; overflow:auto; }
 @media (max-width: 650px) {
+    #ap-dialogo.ap-catalogo { padding:1rem; }
+    #ap-nuevo-grupo > div { flex-wrap:wrap; }
+    #ap-nuevo-grupo input { flex-basis:100%; }
+    #ap-nuevo-grupo button { flex:1; }
+    #ap-dialogo.ap-catalogo #ap-form > div:last-child { position:sticky; bottom:-1rem; padding:.65rem 0 1rem; background:white; }
     #ap-campos .ap-listas { grid-template-columns:minmax(0, 1fr); }
-    #ap-campos .ap-lista { max-height:24dvh; }
+    #ap-campos .ap-lista { max-height:clamp(8rem, calc(42dvh - 11rem), 24dvh); }
 }
 @media (max-width: 540px), (min-width:768px) and (max-width:800px) {
     #ap-panel > div { padding-inline:.7rem !important; }
@@ -255,4 +274,5 @@ body.es-cajero .solo-cajero { display:block; }
     #ap-panel th { grid-column:1/-1; border:0; padding:.6rem .2rem 0; }
     #ap-panel td { font-size:.87rem; padding:.25rem .2rem .55rem; }
     #ap-panel td::before { display:block; content:attr(data-titulo); font-size:.74rem; color:#55665e; }
+    #ap-panel tfoot td::before { color:#cfede2; }
 }

@@ -98,16 +98,50 @@ const iniciarApartados = (() => {
         el('mes').value = todos ? 'todos' : fecha.slice(0, 7);
     }
 
-    function tabla(titulo, columna, filas, total) {
-        const fila = (nombre, x) => `<tr><th scope="row">${esc(nombre)}</th>
-            <td data-titulo="Vendido">${pesos(x.vendido)}</td>
-            <td data-titulo="Invertido">${pesos(x.invertido)}</td>
-            <td data-titulo="Diferencia" class="${x.diferencia < 0 ? 'text-danger' : ''}">${pesos(x.diferencia)}</td></tr>`;
-        return `<table><caption>${esc(titulo)}</caption>
-            <thead><tr><th>${columna}</th><th>Vendido</th><th>Invertido</th><th>Diferencia</th></tr></thead>
-            <tbody>${filas.map(x => fila(x.grupo ?? (todos ? meses[Number(x.fecha.slice(5))] : fechaCorta(x.fecha)), x)).join('')}</tbody>
-            <tfoot>${fila('Total', total)}</tfoot></table>`;
+    function nombrePeriodo(bloque) {
+        const mes = meses[Number(bloque.desde.slice(5, 7))];
+        if (todos) return mes;
+        const dia = bloque.desde.slice(8);
+        if (filtro === 'semana') {
+            const dias = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+            return dias[new Date(bloque.desde).getUTCDay()] + ' ' + dia;
+        }
+        const rango = bloque.desde === bloque.hasta ? dia : dia + '–' + bloque.hasta.slice(8);
+        return rango + ' ' + mes.slice(0, 3).toLowerCase();
     }
+
+    function tabla(r) {
+        const importes = x => `<td data-titulo="Vendido">${pesos(x.vendido)}</td>
+            <td data-titulo="Invertido">${pesos(x.invertido)}</td>
+            <td data-titulo="Neto" class="${x.diferencia < 0 ? 'ap-negativo' : ''}">${pesos(x.diferencia)}</td>`;
+        const fila = (nombre, x, clase = '') => `<tr class="${clase}"><th scope="row">${esc(nombre)}</th>${importes(x)}</tr>`;
+        const productos = bloque => bloque.productos.map(p => fila(p.producto, p)).join('');
+        const titulo = r.desde === r.hasta ? fechaCorta(r.desde) : fechaCorta(r.desde) + ' – ' + fechaCorta(r.hasta);
+        const total = todos ? 'Total anual' : filtro === 'mes' ? 'Total mensual' : filtro === 'semana' ? 'Total semanal' : 'Total';
+        const cuerpo = r.desglose.map((bloque, i) => {
+            if (filtro === 'dia') return `<tbody>${productos(bloque)}</tbody>`;
+            return `<tbody><tr class="ap-periodo">
+                <th scope="row"><button type="button" aria-expanded="false" aria-controls="ap-detalle-${i}">
+                    ${esc(nombrePeriodo(bloque))}
+                </button></th>${importes(bloque.total)}</tr></tbody>
+                <tbody id="ap-detalle-${i}" hidden>${productos(bloque)}${fila('Total', bloque.total, 'ap-subtotal')}</tbody>`;
+        }).join('');
+        return `<table><caption>${esc(titulo)}</caption>
+            <thead><tr><th>Producto</th><th>Vendido</th><th>Invertido</th><th>Neto</th></tr></thead>
+            ${cuerpo}<tfoot>${fila(total, r.total)}</tfoot></table>`;
+    }
+
+    el('tablas').onclick = e => {
+        const fila = e.target.closest('.ap-periodo');
+        if (!fila) return;
+        const boton = fila.querySelector('button');
+        const detalle = document.getElementById(boton.getAttribute('aria-controls'));
+        const abrir = detalle.hidden;
+        detalle.hidden = !abrir;
+        boton.setAttribute('aria-expanded', String(abrir));
+        fila.cells[0].colSpan = abrir ? 4 : 1;
+        fila.querySelectorAll('td').forEach(td => { td.hidden = abrir; });
+    };
 
     async function reporte() {
         const turno = ++solicitud;
@@ -132,10 +166,8 @@ const iniciarApartados = (() => {
                 el(lado).disabled = !r[lado];
                 el(lado).onclick = () => { fecha = r[lado]; reporte(); };
             }
-            const titulo = r.desde === r.hasta ? 'Resumen del día' : fechaCorta(r.desde) + ' – ' + fechaCorta(r.hasta);
-            el('tablas').innerHTML = tabla(titulo, todos ? 'Mes' : 'Día', r.periodo, r.total)
-                + (r.grupos.length ? tabla('Por grupo', 'Grupo', r.grupos, r.total)
-                    : '<p class="text-secondary mt-3">En Productos, asigna los artículos que se venden o se compran.</p>');
+            el('tablas').innerHTML = r.desglose.some(b => b.productos.length) ? tabla(r)
+                : '<p class="text-secondary mt-3">En Productos, asigna los artículos que se venden o se compran.</p>';
             el('contenido').hidden = false;
         } catch (error) {
             if (turno === solicitud) el('estado').textContent = error.message;
